@@ -31,6 +31,7 @@
 | [`preset copy`](#preset-copy) | **persistent** | copy one stored preset to another slot (`--unsafe`) |
 | [`preset swap`](#preset-swap) | **persistent** | exchange two stored presets (`--unsafe`) |
 | [`preset import`](#preset-import) | **persistent** | write a preset file into a slot (`--unsafe`) |
+| [`ui --usb`](#ui) | **persistent** (save) | TANK PRO: local app to edit, load and save presets (self-updating) |
 | [`mcp`](#mcp) | per tool | run an MCP server for AI assistants (needs the `mcp` extra) |
 
 `openvave --version` prints the version.
@@ -312,6 +313,69 @@ stdout carries only MCP messages; warnings and `--trace` go to stderr. Exit code
 assistant closes it, 2 on a usage error or without the `mcp` extra (`error: the MCP server needs
 the 'mcp' extra: pip install 'openvave[mcp]'`). Pedal errors never stop it: each is the failing
 tool's error.
+
+## ui
+
+```text
+openvave ui --usb [--port 8765] [--open] [--install-launcher] [--timeout S]
+```
+
+TANK PRO on USB only (Linux). Serves a page on `http://127.0.0.1:PORT` that shows the current
+preset (signal chain, block switches, models, values as knobs, volume, BPM) and refreshes it every
+3 s. Block switches, values, models and the volume are edit-buffer writes: they sound at once and
+are lost when another preset is loaded. "Mis presets" lists the 120 stored presets and loads one
+with a click; dragging a preset onto another swaps them (with Ctrl, copies it over), **⇄**
+copies a preset to another slot, and the notice offers "Deshacer", and "Respaldos" puts
+back what a slot held before any save, copy, swap, import or restore (each one is backed up
+first). "Exportar todos" downloads the 120 presets as one file (the `preset backup` format);
+"Importar…" opens such a file (or a slot backup) and stores the presets you pick in the slots you
+choose (two clicks each, checked like any stored preset: name, NGD4, switches 0/1, the chain
+listing each block once). **✎** renames a stored preset without loading it (backed up first;
+the current slot only when it has no unsaved edits). "Guardar en {slot}" (two clicks) renames and stores the current preset in its slot,
+after copying the old one to `<backup dir>/tankpro-slots/`. In the CAB block, "Cargar IR" stores
+a mono PCM WAV (16/24/32-bit; other rates than 44.1 kHz are converted keeping the IR's level;
+cut to 2048 samples) as the CAB model chosen (it replaces
+that cabinet permanently and the old one cannot be read back) and selects it in the current preset.
+The header marks unsaved edits ("● sin guardar") and offers "Descartar cambios" (reloads the slot).
+The IR/NAM target list marks each model "sin usar" (no preset uses it; what it holds is still
+replaced) or "en N presets" and names the presets that use
+the chosen one. In the AMP block, "Cargar NAM" stores a NAM **A2** model (the TONE3000 standard; A1 files are
+refused) in the AMP model chosen, converted as M-EFCS's "A2 Lite" import does, and selects it.
+Model lists show the pedal's own names, so a CAB loaded with an IR shows the IR's name.
+"Buscar IR / NAM en TONE3000" opens TONE3000's own page (sign in, pick a tone; Powered by TONE3000) and
+comes back to the app (NAM files that are not A2 are shown but cannot be picked). The search box
+under it searches TONE3000 from the app (once signed in; one page of 24 at a time, nothing kept):
+NAM searches ask for A2 only and can be narrowed to amps, amp + cab or pedals and sorted; a result
+opens the same file list. The app downloads the chosen file only when you load it and notes its
+creator and license in `<backup dir>/tone3000-loaded.jsonl`. It needs your TONE3000 publishable
+key (Settings → API) in `~/.config/openvave/tone3000.json` as `{"client_id": "t3k_pub_…"}`, with
+`http://127.0.0.1:8765/tone3000/callback` among the key's allowed redirect URIs. The secret key is
+never used. The chain order changes by dragging a block onto another, or with ◀ ▶ in the block's
+editor (an edit-buffer write: saved with the preset). Each
+request opens and closes its own USB session. Only the page itself may post changes (JSON body and
+`127.0.0.1`/`localhost` Host required).
+
+- `--open` shows the page in its own window (Chrome/Chromium app mode, else the default browser).
+  If a server already holds the port it only opens the window.
+- `--install-launcher` writes a "TANK PRO" entry with icon to the desktop menu
+  (`~/.local/share/applications/openvave-tank-pro.desktop`) that runs this installation with
+  `--open`, and exits.
+
+**Install as an app** (its own environment, so it survives deleting the checkout):
+
+```bash
+python3 -m venv ~/.local/share/openvave-app/venv
+~/.local/share/openvave-app/venv/bin/pip install .
+~/.local/share/openvave-app/venv/bin/openvave ui --usb --install-launcher
+```
+
+**Updates.** An installed copy (not an editable checkout) asks GitHub for the newest
+`tankpro-v*` release of `Hector0122/openvave` when the page opens and shows "Hay una versión
+nueva → Actualizar": it downloads the wheel, checks its size and SHA-256, installs it with `pip`
+into its own environment and restarts. To publish one, set `version` in `pyproject.toml`, merge to
+`main`, then run Actions → "TANK PRO release" with that version (or push the tag
+`tankpro-v<version>`). The workflow runs ruff, mypy and pytest, builds the wheel and creates the
+release.
 
 ## Exit codes
 

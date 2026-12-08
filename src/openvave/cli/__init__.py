@@ -396,6 +396,23 @@ def _parser() -> argparse.ArgumentParser:
         help="session record file (default captures/private/<YYYYMMDD-HHMMSS>-watch.jsonl)",
     )
     record.add_argument("--no-record", action="store_true", help="do not write a session record")
+    ui = sub.add_parser(
+        "ui",
+        parents=[common],
+        help="local web page to edit, load and save TANK PRO presets (USB)",
+    )
+    ui.add_argument("--usb", action="store_true", required=True, help="the TANK PRO on USB")
+    ui.add_argument("--port", type=int, default=8765, help="local port (default 8765)")
+    ui.add_argument(
+        "--open",
+        action="store_true",
+        help="open the page in an app window (reuses a server already running on the port)",
+    )
+    ui.add_argument(
+        "--install-launcher",
+        action="store_true",
+        help="add a 'TANK PRO' entry with icon to the desktop menu and exit",
+    )
     pedals.add_parsers(sub, common)
     mcp_command.add_parser(sub, common)
     return parser
@@ -1333,6 +1350,30 @@ def main(
             return EXIT_USAGE
     if args.command in PEDAL_COMMANDS:
         return _run_pedal_command(args, scanner_factory, transport_factory)
+    if args.command == "ui":
+        from openvave import tank_pro_ui
+
+        if args.install_launcher:
+            print(f"launcher: {tank_pro_ui.install_launcher(args.port)}")
+            return 0
+        url = f"http://127.0.0.1:{args.port}"
+        try:
+            server = tank_pro_ui.serve(args.port, lambda: TankPro.connect_usb(timeout=args.timeout))
+        except OSError:
+            if not args.open:
+                raise
+            tank_pro_ui.open_window(url)  # already running: just show it
+            return 0
+        print(f"TANK PRO: {url}  (Ctrl+C to stop)")
+        if args.open:
+            tank_pro_ui.open_window(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+        return 0
     if args.command == "mcp":
         with _logging(args.trace):
             return mcp_command.run(

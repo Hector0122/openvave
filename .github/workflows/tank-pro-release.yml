@@ -1,0 +1,55 @@
+# Publishes the TANK PRO app (like Vibes): runs the checks, builds the wheel and creates the GitHub
+# Release "tankpro-v<version>". The installed app asks GitHub for that release when it opens and
+# offers "Actualizar". Runs only when publishing, never on ordinary pushes.
+name: TANK PRO release
+
+on:
+  push:
+    tags: ['tankpro-v*']
+  # Publish from GitHub (also from the phone): Actions → TANK PRO release → Run workflow, on main,
+  # with the version in pyproject.toml.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión a publicar (la de pyproject.toml, p. ej. 0.8.0)'
+        required: true
+
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/tankpro-v') || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.12'
+      - run: uv sync
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run mypy src
+      - run: uv run pytest -q
+      - run: uv build --wheel
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            VERSION="${INPUT_VERSION#v}"
+          else
+            VERSION="${GITHUB_REF_NAME#tankpro-v}"
+          fi
+          TAG="tankpro-v$VERSION"
+          # The wheel carries the version in pyproject.toml: it must match the tag.
+          grep -q "^version = \"$VERSION\"$" pyproject.toml || { echo "::error::pyproject.toml no dice la versión $VERSION"; exit 1; }
+          WHEEL=$(ls dist/openvave-"$VERSION"-*.whl)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$WHEEL"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "TANK PRO $VERSION" --latest \
+              --notes "La app TANK PRO se actualiza sola: al abrirla aparece «Hay una versión nueva» → Actualizar." \
+              "$WHEEL"
+          fi

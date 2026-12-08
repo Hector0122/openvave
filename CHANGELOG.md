@@ -6,14 +6,47 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added: read-only support for the TANK PRO over USB
+## [0.8.0]
 
-- `openvave info --usb`, `preset dump --usb` and `preset backup --usb` read a TANK PRO (firmware
-  40) through its ALSA MIDI device on Linux: `openvave.tank_pro.TankPro` and
+The TANK PRO (firmware 40, USB, Linux) gets its own app: `openvave ui --usb` serves a local
+page in Spanish that edits the current preset live, organizes the 120 stored presets and loads
+your own IRs and NAM models, also from TONE3000. Every write it sends is on an allowlist built from
+captures of the pedal, and every stored slot it overwrites is backed up first. Tank-G support,
+the command line and the MCP server are unchanged and `schema_version` stays 2.
+
+### Added: TANK PRO reading over USB
+
+- `openvave info --usb`, `preset dump --usb` and `preset backup --usb` read a TANK PRO through
+  its ALSA MIDI device: `openvave.tank_pro.TankPro` and
   `openvave.transport.usb.AlsaMidiTransport`. The backup holds its 120 presets of 388 bytes.
-- Writes to a TANK PRO are blocked: `TankPro` has no write method, its session and the USB
-  transport send only `0x11` and `0x23`, and a `TankG` session refuses a TANK PRO with
-  `HandshakeError`. Protocol notes: `specs/protocol/tank-pro.md`.
+- The full preset map (name, volume, BPM, chain order, switches, models, values with units) and
+  the pedal's own model names. Protocol notes: `specs/protocol/tank-pro.md`.
+
+### Added: the TANK PRO app (`openvave ui --usb`)
+
+- Edit the current preset live: block switches, models, values as knobs, volume and the chain
+  order (drag a block, or ◀ ▶). "● sin guardar" marks unsaved edits; "Descartar cambios" reloads.
+- Save and rename into the current slot (store + commit, read back).
+- "Mis presets": load with a click, drag to swap (Ctrl copies), ⇄ copies, ✎ renames without
+  loading, export all 120 to a file and import chosen presets into chosen slots. Each overwritten
+  slot is backed up first; "Deshacer" and "Respaldos" put it back.
+- CAB: load a WAV IR into any cabinet (converted to 44.1 kHz, cut to 2048 samples).
+- AMP: load a NAM **A2** model into any amp, converted like M-EFCS's "A2 Lite"
+  (`openvave.tank_pro_nam`). A1 files are refused.
+- TONE3000: sign in (OAuth PKCE, publishable key only), search tones from the app (NAM A2 only,
+  gear and sort filters) or pick one on TONE3000's page, then load the IR or NAM. Creator and
+  license are logged; "Powered by TONE3000".
+- IR/NAM targets show which slots no preset uses.
+- `--open`, `--install-launcher`, and self-update from the `tankpro-v*` GitHub releases (size and
+  SHA-256 checked).
+
+### Tested
+
+- Unit and integration tests against a simulated pedal: each action changes exactly the expected
+  bytes, forbidden frames send nothing, and the NAM conversion matches a capture byte for byte.
+- On the real pedal: IR from a file and from TONE3000, save and rename, live values, chain
+  reorder, swap and copy of presets, a NAM accepted into AMP #89. Not yet: listening to a loaded
+  NAM, export/import and rename on the pedal, and a browser end-to-end test.
 
 ## [0.7.0]
 

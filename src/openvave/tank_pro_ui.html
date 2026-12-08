@@ -1,0 +1,899 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TANK PRO</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg:#0f1013; --panel:#17191e; --panel2:#1e2128; --line:#2a2d35; --text:#ecebf0; --dim:#8e93a0;
+    --accent:#8b6cff; --accent2:#b9a6ff; --ok:#3ddc97; --err:#ff6b6b; --knob:#262a33;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, select { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  :focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:5; }
+  .brand { font-weight:800; letter-spacing:.12em; font-size:15px; }
+  .conn { display:flex; align-items:center; gap:6px; color:var(--dim); font-size:13px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--dim); }
+  .dot.ok { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .dot.err { background:var(--err); }
+  .preset { margin-left:auto; display:flex; align-items:center; gap:10px; }
+  .slot { font:700 13px ui-monospace, monospace; background:var(--accent); color:#fff; padding:4px 8px; border-radius:6px; }
+  #name { font-weight:700; font-size:18px; width:15ch; background:transparent; border:1px solid transparent; border-radius:6px; padding:3px 8px; }
+  #name:hover, #name:focus { border-color:var(--line); background:var(--panel2); }
+  .btn { padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); font-weight:600; }
+  .btn.primary { border-color:var(--accent); }
+  .btn.primary.armed { background:var(--accent); color:#fff; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .modified { color:#ffb454; font-size:13px; font-weight:600; white-space:nowrap; }
+  #discard.armed { border-color:var(--err); color:var(--err); }
+
+  nav { display:flex; gap:4px; padding:10px 20px 0; border-bottom:1px solid var(--line); }
+  nav button { background:none; border:none; padding:10px 14px; color:var(--dim); font-weight:600; border-bottom:2px solid transparent; }
+  nav button[aria-selected=true] { color:var(--text); border-bottom-color:var(--accent); }
+  .view { padding:20px; max-width:1200px; margin:0 auto; }
+  [hidden] { display:none !important; }
+
+  /* signal chain */
+  .chainbar { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:18px; }
+  .chain { display:flex; flex-wrap:wrap; gap:6px; padding:4px 2px 8px; flex:1; min-width:0; }  /* wraps instead of scrolling */
+  .tile { position:relative; flex:1 1 84px; min-width:0; padding:10px 8px 8px; border-radius:10px; border:1px solid var(--line); background:var(--panel); text-align:left; }
+  .tile + .tile::before { content:""; position:absolute; left:-7px; top:50%; width:6px; height:2px; background:var(--line); }
+  .tile.sel { border-color:var(--accent); background:var(--panel2); }
+  .tile.dragging { opacity:.4; }
+  .tile.drop { border-color:var(--accent2); border-style:dashed; }
+  .tile[draggable=true] { cursor:grab; }
+  .btn.move { padding:6px 10px; }
+  .tile .led { position:absolute; top:8px; right:8px; width:14px; height:14px; border-radius:50%; border:1px solid var(--line); background:#24262c; padding:0; }
+  .tile.on .led { background:var(--accent); border-color:var(--accent2); box-shadow:0 0 10px var(--accent); }
+  .tile .b { font-weight:800; font-size:14px; letter-spacing:.04em; }
+  .tile .m { font-size:11px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile:not(.on) .b { color:var(--dim); }
+  .master { display:flex; gap:18px; align-items:center; }
+  .bpm { color:var(--dim); font-size:13px; text-align:center; }
+  .bpm b { display:block; color:var(--text); font-size:18px; }
+
+  /* block editor */
+  .editor { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .ed-head { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; margin-bottom:18px; }
+  .ed-head h2 { margin:0; font-size:20px; }
+  .ed-head .sub { color:var(--dim); font-size:13px; }
+  .switch { display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; border:1px solid var(--line); background:var(--panel2); font-weight:600; }
+  .switch .led { width:10px; height:10px; border-radius:50%; background:#3a3d46; }
+  .switch.on { border-color:var(--accent); }
+  .switch.on .led { background:var(--accent); box-shadow:0 0 8px var(--accent); }
+  .model { min-width:240px; flex:1; max-width:420px; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); }
+  .knobs { display:grid; grid-template-columns:repeat(auto-fill, minmax(96px, 1fr)); gap:18px 10px; }
+  .knob { display:flex; flex-direction:column; align-items:center; gap:4px; user-select:none; touch-action:none; }
+  .knob svg { width:64px; height:64px; cursor:ns-resize; }
+  .knob .label { font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; }
+  .knob .val { font:600 14px ui-monospace, monospace; background:none; border:1px solid transparent; border-radius:4px; width:84px; text-align:center; padding:1px 2px; }
+  .knob .val:hover, .knob .val:focus { border-color:var(--line); background:var(--panel2); }
+  .toggle { display:flex; flex-direction:column; align-items:center; gap:8px; padding-top:10px; }
+  .load { margin-top:22px; padding-top:18px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:14px; }
+  .load-head { display:flex; align-items:baseline; gap:10px; }
+  .load-head h3 { margin:0; font-size:16px; }
+  .load-head .sub { color:var(--dim); font-size:12px; letter-spacing:.06em; }
+  .load-src { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; }
+  .drop, .t3kbtn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; min-height:128px; padding:16px; border-radius:12px; text-align:center; cursor:pointer; text-decoration:none; color:var(--text); transition:border-color .15s, background .15s; }
+  .drop { border:1.5px dashed #3a3e4a; background:var(--panel2); color:var(--dim); }
+  .drop:hover, .drop.over, .drop:focus-within { border-color:var(--accent); color:var(--accent2); background:#221f33; }
+  .drop.has { border-style:solid; border-color:var(--accent); color:var(--accent2); }
+  .drop .t, .t3kbtn .t { color:var(--text); font-size:15px; }
+  .drop .s, .t3kbtn .s { font-size:12px; color:var(--dim); max-width:32ch; overflow-wrap:anywhere; }
+  .t3kbtn { border:1px solid var(--line); background:linear-gradient(160deg, #1f2230, #191b22); }
+  .t3kbtn:hover, .t3kbtn:focus-visible { border-color:var(--accent); }
+  .t3kbtn .logo { background:#fff; border-radius:7px; padding:6px 12px; display:inline-flex; }
+  .t3kbtn .logo img { height:22px; display:block; }
+  .t3kbtn .pw { font-size:11px; color:var(--dim); opacity:.8; }
+  .sr { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+  .load-go { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
+  .field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--dim); flex:1 1 220px; }
+  .field.name { flex:0 1 200px; }
+  .field select, .field input { padding:9px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); color:var(--text); font-size:14px; }
+  .load-go .go { padding:10px 20px; background:var(--accent); border-color:var(--accent); color:#fff; }
+  .load-go .go:disabled { background:var(--panel2); border-color:var(--line); color:var(--dim); }
+  .load-go .go.armed { background:#c0392b; border-color:#e74c3c; }
+  .load .note { margin:0; color:var(--dim); font-size:12px; }
+  .usage { flex-basis:100%; order:1; font-size:13px; color:var(--dim); }
+  .usage.free { color:var(--ok); }
+  .usage.warn { color:#ffb454; }
+  .finder { display:flex; flex-direction:column; gap:10px; }
+  .finder .frow { display:flex; flex-wrap:wrap; gap:8px; }
+  .finder input, .finder select { padding:9px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); color:var(--text); font-size:14px; }
+  .finder input { flex:1 1 220px; min-width:0; }
+  .finder .results { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; }
+  .hit { display:flex; gap:10px; align-items:center; text-align:left; padding:8px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); color:var(--text); min-width:0; }
+  .hit:hover, .hit:focus-visible { border-color:var(--accent); }
+  .hit img, .hit .ph { width:48px; height:48px; border-radius:8px; object-fit:cover; flex:none; background:#262a35; }
+  .hit .tx { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .hit b { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hit span { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .finder .fmsg { margin:0; font-size:13px; color:var(--dim); } .finder .fmsg a { color:var(--accent2); }
+  .t3k { margin-top:22px; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); display:flex; flex-direction:column; gap:10px; }
+  .t3k .row { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; }
+  .t3k h3 { margin:0; font-size:16px; }
+  .t3k .meta { color:var(--dim); font-size:13px; }
+  .t3k a { color:var(--accent2); }
+  .t3k label { display:flex; gap:8px; align-items:center; font-size:14px; }
+  .powered { display:inline-flex; align-items:center; gap:8px; font-size:12px; color:var(--dim); text-decoration:none; }
+  .powered img { height:18px; background:#fff; border-radius:4px; padding:3px 6px; }
+  .hint { color:var(--dim); font-size:12px; margin-top:16px; }
+
+  /* presets */
+  .tools { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:16px; }
+  .tools input { flex:1; min-width:200px; max-width:360px; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px; }
+  .card { text-align:left; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--panel); display:grid; grid-template-columns:auto 1fr; gap:2px 10px; }
+  .card:hover { border-color:#3b3f4a; background:var(--panel2); }
+  .card.cur { border-color:var(--accent); }
+  .card .s { grid-row:span 2; font:700 13px ui-monospace, monospace; color:var(--accent2); align-self:center; min-width:3ch; }
+  .card .n { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card .d { color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .empty { color:var(--dim); padding:30px 0; text-align:center; }
+  .cardwrap { position:relative; display:grid; }
+  .cardwrap .card { padding-right:40px; }
+  .card.picked { border-color:var(--accent2); border-style:dashed; background:var(--panel2); }
+  .mv { position:absolute; top:50%; right:8px; transform:translateY(-50%); width:28px; height:28px; border-radius:7px; border:1px solid var(--line); background:var(--panel2); color:var(--dim); padding:0; }
+  .mv:hover, .mv:focus-visible { color:var(--text); border-color:var(--accent); }
+  .mv.up { top:8px; transform:none; } .mv.down { top:auto; bottom:8px; transform:none; }
+  .rename { display:flex; flex-direction:column; gap:6px; padding:8px; border:1px solid var(--accent); border-radius:10px; background:var(--panel2); }
+  .rename input { padding:7px 9px; border-radius:7px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:inherit; }
+  .rename div { display:flex; gap:6px; } .rename .btn { flex:1; padding:6px; }
+  .orgbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:12px 14px; margin-bottom:14px; border:1px solid var(--accent); border-radius:10px; background:var(--panel2); }
+  .orgbar .what { flex:1 1 260px; }
+  .orgbar .note { color:var(--dim); font-size:12px; flex-basis:100%; }
+  .backups { margin-bottom:16px; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  .backups h3 { margin:0 0 6px; font-size:15px; }
+  .backups .row { display:flex; gap:12px; align-items:center; padding:6px 0; border-top:1px solid var(--line); }
+  .backups .row .when { color:var(--dim); font-size:12px; min-width:130px; }
+  .backups .row .who { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .backups .row select { max-width:220px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); }
+  #importbtn { cursor:pointer; position:relative; }
+  .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line); padding:10px 16px; border-radius:10px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
+  .toast.show { opacity:1; }
+  .toast.act { pointer-events:auto; }
+  .toast .btn { margin-left:10px; padding:4px 12px; }
+  .card.drop { border-color:var(--accent2); border-style:dashed; }
+  .card.dragging { opacity:.4; }
+  .toast.err { border-color:var(--err); }
+  .update { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; padding:10px 20px; background:#231d3d; border-bottom:1px solid var(--accent); }
+  .update span { flex:1; min-width:200px; }
+  @media (max-width:640px) { .preset { margin-left:0; width:100%; } #name { flex:1; width:auto; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">TANK PRO</span>
+  <span class="conn"><span id="dot" class="dot"></span><span id="conn">conectando…</span></span>
+  <div class="preset">
+    <span id="slot" class="slot">—</span>
+    <input id="name" maxlength="20" spellcheck="false" aria-label="Nombre del preset">
+    <span id="modified" class="modified" hidden title="Hay cambios sin guardar: se pierden si cargas otro preset">● sin guardar</span>
+    <button id="discard" class="btn" hidden>Descartar cambios</button>
+    <button id="save" class="btn primary" disabled>Guardar</button>
+  </div>
+</header>
+<div id="update" class="update" role="status" hidden>
+  <span id="update-text"></span>
+  <button id="update-btn" class="btn primary">Actualizar</button>
+</div>
+<nav role="tablist">
+  <button role="tab" id="t-edit" aria-selected="true">Editar</button>
+  <button role="tab" id="t-list" aria-selected="false">Mis presets</button>
+</nav>
+
+<section id="v-edit" class="view">
+  <div class="chainbar">
+    <div id="chain" class="chain" role="list" aria-label="Cadena de efectos"></div>
+    <div class="master">
+      <div id="vol"></div>
+      <div class="bpm">BPM<b id="bpm">—</b></div>
+    </div>
+  </div>
+  <div id="editor" class="editor"></div>
+  <p class="hint">Arrastra una perilla hacia arriba o abajo, usa la rueda del mouse o escribe el valor. Los cambios suenan al momento en la pedalera; se quedan solo si pulsas <b>Guardar</b>.</p>
+</section>
+
+<section id="v-list" class="view" hidden>
+  <div class="tools">
+    <input id="filter" type="search" placeholder="Buscar por nombre, amplificador o gabinete…" aria-label="Buscar presets">
+    <button id="reload" class="btn">Volver a leer</button>
+    <button id="showbackups" class="btn" aria-expanded="false">Respaldos</button>
+    <button id="export" class="btn">Exportar todos</button>
+    <label class="btn" id="importbtn">Importar…<input id="importfile" type="file" accept=".json,application/json" class="sr" aria-label="Archivo de presets para importar"></label>
+    <span id="lstatus" class="conn"></span>
+  </div>
+  <div id="backups" class="backups" hidden></div>
+  <div id="imports" class="backups" hidden></div>
+  <div id="org" class="orgbar" hidden aria-live="polite"></div>
+  <p class="hint" style="margin:0 0 12px">Toca un preset para cargarlo. <b>Arrastra</b> uno sobre otro para intercambiarlos; con <b>Ctrl</b> al soltar lo copias encima. Si te equivocas, toca <b>Deshacer</b> en el aviso. Con <b>⇄</b> copias un preset en otro lugar.</p>
+  <div id="grid" class="grid"></div>
+</section>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+const BLOCK_NAMES = { WAH:"Wah", FX1:"Efecto 1", FX2:"Efecto 2", DS:"Distorsión", AMP:"Amplificador", CAB:"Gabinete", EQ:"Ecualizador", MOD:"Modulación", DLY:"Delay", REV:"Reverb" };
+const $ = id => document.getElementById(id);
+let state = null, models = {}, selected = "AMP", busy = false, interacting = false, presets = [];
+
+// Range and display of each value (units confirmed on the pedal; see specs/protocol/tank-pro.md).
+function spec(block, model, name, values) {
+  if (block === "EQ" && model <= 2) return { min:-24, max:24, show:v => (v > 0 ? "+" : "") + (v/2).toFixed(1) + " dB", parse:t => Math.round(parseFloat(t)*2), center:true };
+  if (name === "Sync") return { toggle:true };
+  if (name === "Detect") return { min:0, max:1, show:v => ["Input", "PreGate"][v] ?? v };
+  if (name === "S-Bpm") return { min:40, max:250, show:v => v + " bpm" };
+  if (name === "Speed" && !values.Sync) return { min:1, max:100, show:v => (v/10).toFixed(1), parse:t => Math.round(parseFloat(t)*10) };
+  if (name === "Time" && block === "DLY" && !values.Sync) return { min:20, max:2000, step:10, show:v => v >= 1000 ? (v/1000).toFixed(2) + " s" : v + " ms" };
+  if ((name === "Speed" || name === "Time") && values.Sync) return { min:0, max:20, show:v => "nota " + v };
+  if (block === "CAB" && name === "Hcut") return { min:50, max:180, show:v => (v/10).toFixed(1) + " kHz", parse:t => Math.round(parseFloat(t)*10) };
+  if (block === "CAB" && name === "Lcut") return { min:20, max:500, step:5, show:v => v + " Hz" };
+  return { min:0, max:100, show:v => String(v) };
+}
+
+// ---------- server ----------
+function toast(text, err, action) {  // action: { label, run } shows a button (e.g. "Deshacer")
+  const t = $("toast"); t.textContent = text; t.className = "toast show" + (err ? " err" : "") + (action ? " act" : "");
+  if (action) {
+    const b = document.createElement("button"); b.className = "btn"; b.textContent = action.label;
+    b.onclick = () => { t.className = "toast"; action.run(); }; t.append(" ", b);
+  }
+  clearTimeout(t.timer); t.timer = setTimeout(() => t.className = "toast", action ? 8000 : err ? 5000 : 2500);
+}
+function online(ok, text) { $("dot").className = "dot " + (ok ? "ok" : "err"); $("conn").textContent = text; }
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) } : {});
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || "error " + r.status);
+  return data;
+}
+async function refresh(change) {
+  busy = true;
+  try {
+    state = change ? await api("/api/change", change) : await api("/api/preset");
+    online(true, "conectada");
+    render();
+  } catch (e) {
+    online(false, e.message.includes("busy") ? "otro programa está usando la pedalera" : "sin conexión: " + e.message);
+    if (change) toast("No se pudo aplicar: " + e.message, true);
+  } finally { busy = false; }
+}
+const change = c => refresh(c);
+
+// ---------- knob ----------
+function knob({ label, value, s, onSet }) {
+  const el = document.createElement("div"); el.className = "knob";
+  const min = s.min, max = s.max, step = s.step || 1;
+  const frac = v => (Math.min(max, Math.max(min, v)) - min) / (max - min);
+  const arc = (a0, a1) => { const p = a => [32 + 24*Math.cos(a), 32 + 24*Math.sin(a)];
+    const [x0,y0] = p(a0), [x1,y1] = p(a1); return `M${x0} ${y0} A24 24 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1}`; };
+  const A0 = Math.PI*0.75, SPAN = Math.PI*1.5;
+  el.innerHTML = `<svg viewBox="0 0 64 64" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="${min}" aria-valuemax="${max}">
+    <path d="${arc(A0, A0 + SPAN)}" stroke="#2f333d" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path class="fill" stroke="var(--accent)" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <circle cx="32" cy="32" r="17" fill="var(--knob)" stroke="#3a3e48"/>
+    <line class="ptr" x1="32" y1="32" x2="32" y2="19" stroke="#ecebf0" stroke-width="3" stroke-linecap="round"/></svg>
+    <span class="label">${label}</span><input class="val" aria-label="${label} (valor)">`;
+  const svg = el.querySelector("svg"), fill = el.querySelector(".fill"), ptr = el.querySelector(".ptr"), box = el.querySelector(".val");
+  let v = value, sent = value, timer;
+  function draw() {
+    const f = frac(v), a = A0 + SPAN*f, start = s.center ? A0 + SPAN*frac(0) : A0;
+    fill.setAttribute("d", Math.abs(a - start) < 0.01 ? "" : arc(Math.min(start, a), Math.max(start, a)));
+    ptr.setAttribute("transform", `rotate(${(a - A0)*180/Math.PI - 135} 32 32)`);
+    svg.setAttribute("aria-valuenow", v); svg.setAttribute("aria-valuetext", s.show(v));
+    if (document.activeElement !== box) box.value = s.show(v);
+  }
+  function set(nv, now) {
+    nv = Math.round(Math.min(max, Math.max(min, nv)) / step) * step;
+    if (nv === v && !now) return; v = nv; draw();
+    clearTimeout(timer);
+    const push = () => { if (v !== sent) { sent = v; onSet(v); } };
+    now ? push() : (timer = setTimeout(push, 150));
+  }
+  svg.addEventListener("pointerdown", e => {
+    interacting = true; svg.setPointerCapture(e.pointerId); const y0 = e.clientY, v0 = v;
+    svg.onpointermove = ev => set(v0 + (y0 - ev.clientY) / 150 * (max - min));
+    svg.onpointerup = () => { svg.onpointermove = null; interacting = false; set(v, true); };
+  });
+  svg.addEventListener("wheel", e => { e.preventDefault(); set(v + (e.deltaY < 0 ? step : -step) * (e.shiftKey ? 1 : Math.max(1, Math.round((max - min) / 100)))); }, { passive:false });
+  svg.addEventListener("keydown", e => {
+    const d = { ArrowUp:1, ArrowRight:1, ArrowDown:-1, ArrowLeft:-1, PageUp:10, PageDown:-10 }[e.key];
+    if (d) { e.preventDefault(); set(v + d*step); }
+  });
+  box.onfocus = () => { interacting = true; box.select(); };
+  box.onblur = () => { interacting = false; draw(); };
+  box.onkeydown = e => { if (e.key === "Enter") box.blur(); if (e.key === "Escape") { box.value = s.show(v); box.blur(); } };
+  box.onchange = () => { const n = s.parse ? s.parse(box.value) : Math.round(parseFloat(box.value)); if (!isNaN(n)) set(n, true); };
+  draw();
+  return el;
+}
+
+// ---------- render ----------
+function render() {
+  if (!state || interacting) return;
+  $("slot").textContent = state.slot;
+  if (document.activeElement !== $("name") && !$("name").dataset.edited) $("name").value = state.name;
+  $("save").disabled = false;
+  if (!$("save").classList.contains("armed")) $("save").textContent = `Guardar en ${state.slot}`;
+  $("bpm").textContent = state.bpm;
+  $("modified").hidden = !state.modified;
+  if (!$("discard").classList.contains("armed")) $("discard").hidden = !state.modified;
+  $("vol").replaceChildren(knob({ label:"Volumen", value:state.volume, s:{ min:0, max:100, show:v => String(v) }, onSet:v => change({ kind:"volume", value:v }) }));
+  const byName = Object.fromEntries(state.blocks.map(b => [b.block, b]));
+  $("chain").replaceChildren(...state.chain.map(name => tile(byName[name])));
+  editor(byName[selected]);
+  for (const c of document.querySelectorAll(".card")) c.classList.toggle("cur", +c.dataset.index === state.index);
+}
+
+const modelName = b => (models[b.block] || [])[b.model] ?? b.model_name ?? "modelo " + (b.model + 1);
+function tile(b) {
+  const el = document.createElement("div");
+  el.className = "tile" + (b.on ? " on" : "") + (b.block === selected ? " sel" : "");
+  el.setAttribute("role", "listitem");
+  el.innerHTML = `<button class="led" aria-label="${b.on ? "Apagar" : "Encender"} ${BLOCK_NAMES[b.block]}" aria-pressed="${b.on}"></button>
+    <div class="b">${b.block}</div><div class="m"></div>`;
+  el.querySelector(".m").textContent = modelName(b);
+  el.querySelector(".led").onclick = e => { e.stopPropagation(); change({ kind:"switch", block:b.block, on:!b.on }); };
+  el.onclick = () => { selected = b.block; render(); };
+  // drag a block onto another to put it in that place of the chain
+  el.draggable = true;
+  el.ondragstart = e => { interacting = true; e.dataTransfer.setData("text/plain", b.block); el.classList.add("dragging"); };
+  el.ondragend = () => { interacting = false; el.classList.remove("dragging"); };
+  el.ondragover = e => { e.preventDefault(); el.classList.add("drop"); };
+  el.ondragleave = () => el.classList.remove("drop");
+  el.ondrop = e => {
+    e.preventDefault(); interacting = false;
+    const moved = e.dataTransfer.getData("text/plain");
+    if (moved && moved !== b.block) moveBlock(moved, state.chain.indexOf(b.block));
+  };
+  el.tabIndex = 0; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.onclick(); } };
+  return el;
+}
+
+function moveBlock(block, to) {
+  const order = state.chain.filter(n => n !== block);
+  order.splice(Math.max(0, Math.min(order.length, to)), 0, block);
+  if (order.join() !== state.chain.join()) change({ kind:"chain", order });
+}
+
+function editor(b) {
+  const ed = $("editor"); ed.replaceChildren();
+  const head = document.createElement("div"); head.className = "ed-head";
+  const h = document.createElement("h2"); h.textContent = BLOCK_NAMES[b.block];
+  const sub = document.createElement("span"); sub.className = "sub"; sub.textContent = b.block;
+  const sw = document.createElement("button"); sw.className = "switch" + (b.on ? " on" : "");
+  sw.innerHTML = `<span class="led"></span>${b.on ? "Encendido" : "Apagado"}`; sw.setAttribute("aria-pressed", b.on);
+  sw.onclick = () => change({ kind:"switch", block:b.block, on:!b.on });
+  const sel = document.createElement("select"); sel.className = "model"; sel.setAttribute("aria-label", "Modelo de " + BLOCK_NAMES[b.block]);
+  (models[b.block] || []).forEach((n, i) => sel.add(new Option(`${i + 1}. ${n}`, i)));
+  sel.value = b.model;
+  sel.onfocus = () => interacting = true; sel.onblur = () => interacting = false;
+  sel.onchange = () => { interacting = false; change({ kind:"model", block:b.block, model:+sel.value }); };
+  const at = state.chain.indexOf(b.block), name = BLOCK_NAMES[b.block];
+  const left = document.createElement("button"), right = document.createElement("button");
+  left.className = right.className = "btn move";
+  left.textContent = "◀"; right.textContent = "▶";
+  for (const [bt, where] of [[left, "antes"], [right, "después"]]) { bt.title = `Mover ${name} ${where} en la cadena`; bt.setAttribute("aria-label", bt.title); }
+  left.disabled = at === 0; right.disabled = at === state.chain.length - 1;
+  left.onclick = () => moveBlock(b.block, at - 1); right.onclick = () => moveBlock(b.block, at + 1);
+  head.append(h, sub, sw, sel, left, right);
+  const grid = document.createElement("div"); grid.className = "knobs";
+  const values = Object.fromEntries(b.params.map(p => [p.name, p.value]));
+  for (const p of b.params) {
+    const s = spec(b.block, b.model, p.name, values);
+    if (s.toggle) {
+      const t = document.createElement("div"); t.className = "toggle";
+      const bt = document.createElement("button"); bt.className = "switch" + (p.value ? " on" : "");
+      bt.innerHTML = `<span class="led"></span>${p.value ? "Sí" : "No"}`; bt.setAttribute("aria-pressed", !!p.value);
+      bt.onclick = () => change({ kind:"value", block:b.block, index:p.index, value:p.value ? 0 : 1 });
+      const l = document.createElement("span"); l.className = "label"; l.textContent = p.name;
+      l.style.cssText = "font-size:12px;color:var(--dim);text-transform:uppercase"; t.append(bt, l); grid.append(t);
+    } else grid.append(knob({ label:p.name, value:p.value, s, onSet:v => change({ kind:"value", block:b.block, index:p.index, value:v }) }));
+  }
+  if (!b.params.length) grid.textContent = "Este modelo no tiene parámetros conocidos todavía.";
+  ed.append(head, grid);
+  if (LOADERS[b.block]) { if (t3k && t3kBlock() === b.block) ed.append(t3kPanel()); ed.append(loadPanel(b.block)); }
+}
+
+// ---------- IR (CAB) and NAM (AMP) ----------
+const LOADERS = {
+  CAB: { kind:"ir", field:"wav", fmt:"ir", ext:/\.wav$/i, accept:".wav,audio/wav", what:"IR", place:"gabinete", file:".wav",
+    title:"Cargar tu propio IR",
+    help:"Reemplaza el gabinete elegido y queda guardado en la pedalera. WAV mono; si no es de 44.1 kHz se convierte, y si dura más de 46 ms se recorta." },
+  AMP: { kind:"nam", field:"nam", fmt:"nam", ext:/\.nam$/i, accept:".nam", what:"NAM", place:"ampli", file:".nam",
+    title:"Cargar tu propio NAM",
+    help:"Reemplaza el ampli elegido y queda guardado en la pedalera, como “A2 Lite” en M-EFCS. Solo NAM A2 (el estándar de TONE3000); los A1 no funcionan." },
+};
+let usageAsked = false;  // the presets list is read once for the "sin usar / en N presets" marks
+const loading = { CAB:{ file:null, name:"", target:57 }, AMP:{ file:null, name:"", target:88 } };  // kept across the 3 s re-render
+const UPLOAD_ICON = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>`;
+function loadPanel(block) {
+  const L = LOADERS[block], my = loading[block];
+  const box = document.createElement("section"); box.className = "load";
+  box.innerHTML = `<div class="load-head"><h3></h3><span class="sub"></span></div>
+    <div class="load-src">
+      <label class="drop">${UPLOAD_ICON}<input type="file" class="sr"><b class="t">Desde tu PC</b><span class="s"></span></label>
+      <a class="t3kbtn"><span class="logo"><img src="/tone3000.svg" alt="TONE3000"></span><b class="t">Buscar en TONE3000</b><span class="s">Elige un tono allá y regresas aquí</span><span class="pw">Powered by TONE3000</span></a>
+    </div>
+    <form class="finder" role="search">
+      <div class="frow">
+        <input type="search" spellcheck="false">
+        <select class="gear" aria-label="Tipo de equipo"><option value="">Todo</option><option value="amp">Amplis</option><option value="amp-cab">Ampli + gabinete</option><option value="pedal">Pedales</option></select>
+        <select class="sort" aria-label="Orden"><option value="">Más relevantes</option><option value="trending">Tendencia</option><option value="downloads-all-time">Más descargados</option><option value="newest">Nuevos</option></select>
+        <button class="btn">Buscar</button>
+      </div>
+      <p class="fmsg" aria-live="polite"></p>
+      <div class="results"></div>
+    </form>
+    <div class="load-go">
+      <label class="field"><span>Guardar en</span><select class="model"></select></label>
+      <span class="usage" aria-live="polite"></span>
+      <label class="field name"><span>Nombre en la pedalera</span><input type="text" maxlength="13" placeholder="13 letras máximo" spellcheck="false"></label>
+      <button class="btn primary go" disabled></button>
+    </div>
+    <p class="note"></p>`;
+  box.querySelector("h3").textContent = L.title; box.querySelector(".load-head .sub").textContent = `${L.what} · ${block}`;
+  box.querySelector(".note").textContent = L.help;
+  const find = box.querySelector(".t3kbtn"); find.href = `/tone3000/login?format=${L.fmt}`;
+  finderUI(box.querySelector(".finder"), block);
+  const drop = box.querySelector(".drop"), hint = drop.querySelector(".s");
+  const target = box.querySelector(".load-go select"), file = box.querySelector("input[type=file]");
+  const name = box.querySelector("input[type=text]"), btn = box.querySelector("button.go");
+  target.setAttribute("aria-label", `${L.place} que se reemplaza`); file.accept = L.accept;
+  file.setAttribute("aria-label", `Archivo ${L.what} (${L.file})`); name.setAttribute("aria-label", `Nombre del ${L.what}`);
+  const users = i => presets.filter(p => p.uses && p.uses[block] === i);
+  (models[block] || []).forEach((n, i) => {
+    const tag = !presets.length ? "" : users(i).length ? ` — en ${users(i).length} preset${users(i).length > 1 ? "s" : ""}` : " — sin usar";
+    target.add(new Option(`#${i + 1} · ${n}${tag}`, i));
+  });
+  target.value = my.target;
+  const usage = box.querySelector(".usage");
+  const showUsage = () => {
+    const u = users(my.target);
+    usage.className = "usage" + (presets.length && u.length ? " warn" : presets.length ? " free" : "");
+    usage.textContent = !presets.length ? "Revisando qué presets usan cada lugar…"
+      : !u.length ? `Ningún preset usa el #${my.target + 1}, pero lo que tiene ahora («${(models[block] || [])[my.target] || "?"}») se borra para siempre. Si es una captura que quieres conservar, elige otro número.`
+      : `Ojo: lo usan ${u.slice(0, 4).map(p => `${p.slot} «${p.name}»`).join(", ")}${u.length > 4 ? ` y ${u.length - 4} más` : ""}; esos presets cambiarán de sonido.`;
+  };
+  showUsage();
+  if (!presets.length && !busy && !usageAsked) { usageAsked = true; loadPresets(); }  // once: 120 reads, about 6 s
+  const label = () => `Cargar en #${my.target + 1}`;
+  const ready = () => {
+    btn.disabled = !my.file; btn.textContent = label();
+    drop.classList.toggle("has", !!my.file);
+    hint.textContent = my.file ? `${my.file.name} · clic para cambiar` : `Arrastra aquí tu archivo ${L.file} o haz clic para elegirlo`;
+  };
+  const take = f => {
+    if (!f) return;
+    if (!L.ext.test(f.name)) { toast(`Ese archivo no es ${L.file}`, true); return; }
+    my.file = f;
+    if (!name.value) my.name = name.value = f.name.replace(L.ext, "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, 13);
+    ready();
+  };
+  name.value = my.name; ready();
+  name.oninput = () => { my.name = name.value; };
+  target.onchange = () => { my.target = +target.value; btn.classList.remove("armed"); ready(); showUsage(); };
+  file.onchange = () => take(file.files[0]);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); };
+  for (const el of [target, file, name]) { el.onfocus = () => interacting = true; el.onblur = () => interacting = false; }
+  btn.onclick = async () => {
+    if (!btn.classList.contains("armed")) {
+      btn.classList.add("armed"); btn.textContent = `¿Reemplazar #${my.target + 1} (${models[block][my.target]})? Sí`;
+      interacting = true;  // no re-render while waiting for the second click
+      btn.timer = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = label(); interacting = false; }, 5000); return;
+    }
+    clearTimeout(btn.timer); btn.classList.remove("armed"); btn.disabled = true; btn.textContent = "Cargando…";
+    interacting = false;
+    const bytes = new Uint8Array(await my.file.arrayBuffer());
+    let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const named = name.value.trim(), slot = my.target;
+    await refresh({ kind:L.kind, model:slot, name:named, [L.field]:btoa(bin) });
+    if (!$("dot").classList.contains("ok")) return;
+    try { models = await api("/api/models"); } catch { /* keeps the old names */ }
+    my.file = null; my.name = "";
+    render();
+    toast(`${L.what} “${named}” guardado en el ${L.place} #${slot + 1}; ya suena en este preset.`);
+  };
+  return box;
+}
+
+// ---------- TONE3000 ----------
+let t3k = null, t3kFile = null;  // the tone picked on TONE3000 and the chosen file in it
+const LICENSES = { "t3k":"Licencia TONE3000", "cc-by":"CC BY", "cc-by-sa":"CC BY-SA", "cc-by-nc":"CC BY-NC", "cc-by-nc-sa":"CC BY-NC-SA", "cc-by-nd":"CC BY-ND", "cc-by-nc-nd":"CC BY-NC-ND", "cco":"CC0" };
+const t3kBlock = () => t3k.format === "nam" ? "AMP" : "CAB";
+const usable = m => t3k.format !== "nam" || !m.architecture || m.architecture === "2";  // the pedal runs NAM A2 only
+function t3kPanel() {
+  const block = t3kBlock(), L = LOADERS[block], my = loading[block];
+  const box = document.createElement("div"); box.className = "t3k";
+  box.innerHTML = `<div class="row"><a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener"><img src="/tone3000.svg" alt="TONE3000"></a></div>
+    <h3></h3><div class="meta"></div><div class="files"></div>
+    <div class="row"><select class="model"></select><button class="btn primary"></button><button class="btn">Cancelar</button></div>`;
+  box.querySelector("h3").textContent = t3k.title;
+  const meta = box.querySelector(".meta");
+  meta.append(`de ${t3k.creator} · ${LICENSES[t3k.license] || t3k.license} · `);
+  const link = document.createElement("a"); link.href = t3k.url; link.target = "_blank"; link.rel = "noopener"; link.textContent = "ver en TONE3000"; meta.append(link);
+  const list = box.querySelector(".files");
+  const ok = t3k.models.filter(usable);
+  if (!t3k.models.length) list.textContent = "Este tono no tiene archivos.";
+  else if (!ok.length) list.textContent = "Este tono solo tiene NAM A1; la pedalera necesita A2. Busca otro tono.";
+  if (!t3kFile && ok.length) t3kFile = ok[0].id;
+  for (const m of t3k.models) {
+    const row = document.createElement("label");
+    const radio = document.createElement("input"); radio.type = "radio"; radio.name = "t3kfile"; radio.checked = m.id === t3kFile;
+    radio.disabled = !usable(m);
+    radio.onchange = () => { t3kFile = m.id; };
+    row.append(radio, (m.name || `archivo ${m.id}`) + (usable(m) ? "" : " (A1: la pedalera no lo acepta)")); list.append(row);
+  }
+  const [target, btn, cancel] = box.querySelectorAll("select, button");
+  target.setAttribute("aria-label", `${L.place} que se reemplaza`);
+  (models[block] || []).forEach((n, i) => target.add(new Option(`Reemplazar #${i + 1}. ${n}`, i)));
+  target.value = my.target;
+  const label = () => `Cargar en #${my.target + 1}`;
+  btn.textContent = label(); btn.disabled = !t3kFile;
+  target.onfocus = () => interacting = true; target.onblur = () => interacting = false;
+  target.onchange = () => { my.target = +target.value; btn.classList.remove("armed"); btn.textContent = label(); };
+  cancel.onclick = () => { t3k = null; t3kFile = null; render(); };
+  btn.onclick = async () => {
+    if (!btn.classList.contains("armed")) {
+      btn.classList.add("armed"); btn.textContent = `¿Reemplazar #${my.target + 1} (${models[block][my.target]})? Sí`;
+      interacting = true;  // no re-render while waiting for the second click
+      btn.timer = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = label(); interacting = false; }, 5000); return;
+    }
+    clearTimeout(btn.timer); btn.classList.remove("armed"); btn.disabled = true; btn.textContent = "Bajando y cargando…";
+    interacting = false;
+    const slot = my.target, title = t3k.title;
+    await refresh({ kind:"t3k_" + L.kind, model:slot, tone_id:t3k.id, model_id:t3kFile });
+    if (!$("dot").classList.contains("ok")) { btn.disabled = false; btn.textContent = label(); return; }
+    try { models = await api("/api/models"); } catch { /* keeps the old names */ }
+    t3k = null; t3kFile = null; render();
+    toast(`“${title}” de TONE3000 quedó en el ${L.place} #${slot + 1}; ya suena en este preset.`);
+  };
+  return box;
+}
+// search TONE3000 from here: NAM A2 only (the server asks for it), one page at a time, nothing kept
+const finder = { AMP:{ q:"", gear:"", sort:"", rows:null, page:0, pages:0, msg:"" }, CAB:{ q:"", gear:"", sort:"", rows:null, page:0, pages:0, msg:"" } };
+function finderUI(form, block) {
+  const F = finder[block], L = LOADERS[block];
+  const q = form.querySelector("input"), gear = form.querySelector(".gear"), sort = form.querySelector(".sort");
+  q.placeholder = block === "AMP" ? "Buscar NAM A2: plexi, tube screamer…" : "Buscar IR: 4x12, V30, Mesa…";
+  q.setAttribute("aria-label", `Buscar ${L.what} en TONE3000`);
+  q.value = F.q; gear.value = F.gear; sort.value = F.sort; gear.hidden = block !== "AMP";
+  for (const el of [q, gear, sort]) { el.onfocus = () => interacting = true; el.onblur = () => interacting = false; }
+  const msg = form.querySelector(".fmsg");
+  if (/entra a TONE3000|vuelve a entrar/.test(F.msg)) {
+    msg.textContent = "Para buscar, primero entra a TONE3000: ";
+    const a = document.createElement("a"); a.href = `/tone3000/login?format=${L.fmt}`; a.textContent = "Entrar a TONE3000"; msg.append(a);
+  } else msg.textContent = F.msg;
+  const list = form.querySelector(".results");
+  for (const t of F.rows || []) {
+    const hit = document.createElement("button"); hit.type = "button"; hit.className = "hit";
+    const pic = document.createElement(t.image ? "img" : "span");
+    if (t.image) { pic.src = t.image; pic.alt = ""; pic.loading = "lazy"; } else pic.className = "ph";
+    const tx = document.createElement("span"); tx.className = "tx";
+    const b = document.createElement("b"); b.textContent = t.title;
+    const by = document.createElement("span"); by.textContent = `de ${t.creator}`;
+    const n = document.createElement("span");
+    n.textContent = `${t.models} ${block === "AMP" ? "NAM A2" : "IR"} · ${t.downloads.toLocaleString("es-MX")} descargas`;
+    tx.append(b, by, n); hit.append(pic, tx);
+    hit.title = `Ver los archivos de «${t.title}»`;
+    hit.onclick = () => pickTone(t.id, hit);
+    list.append(hit);
+  }
+  if (F.page && F.page < F.pages) {
+    const more = document.createElement("button"); more.type = "button"; more.className = "btn"; more.textContent = "Más resultados";
+    more.onclick = () => runSearch(block, F.page + 1, more); list.append(more);
+  }
+  form.onsubmit = e => {
+    e.preventDefault();
+    Object.assign(F, { q:q.value, gear:gear.value, sort:sort.value });
+    document.activeElement?.blur();
+    runSearch(block, 1, form.querySelector(".frow .btn"));
+  };
+}
+async function runSearch(block, page, btn) {
+  const F = finder[block], L = LOADERS[block];
+  btn.disabled = true; btn.textContent = "Buscando…";
+  const args = new URLSearchParams({ q:F.q, format:L.fmt, gear:F.gear, sort:F.sort, page });
+  try {
+    const r = await api("/api/tone3000/search?" + args);
+    F.rows = page === 1 ? r.tones : [...(F.rows || []), ...r.tones]; F.page = r.page; F.pages = r.pages;
+    F.msg = F.rows.length ? "" : `No encontré ${block === "AMP" ? "tonos con NAM A2" : "IR"} con esa búsqueda.`;
+  } catch (e) { F.msg = e.message; }
+  render();
+}
+async function pickTone(id, hit) {
+  hit.disabled = true;
+  try {
+    t3k = await api("/api/tone3000/tone?id=" + id); t3kFile = null; render();
+    document.querySelector(".t3k")?.scrollIntoView({ behavior:"smooth", block:"start" });
+  } catch (e) { hit.disabled = false; toast("No se pudo leer el tono de TONE3000: " + e.message, true); }
+}
+async function openTone3000() {
+  const m = location.hash.match(/^#t3k=(\d+)$/);
+  if (!m) return;
+  history.replaceState(null, "", "/");
+  try { t3k = await api("/api/tone3000/tone?id=" + m[1]); t3kFile = null; selected = t3kBlock(); render(); }
+  catch (e) { toast("No se pudo leer el tono de TONE3000: " + e.message, true); }
+}
+
+// ---------- save ----------
+$("name").oninput = () => { $("name").dataset.edited = $("name").value !== state?.name ? "1" : ""; };
+$("discard").onclick = async () => {
+  const btn = $("discard");
+  if (!btn.classList.contains("armed")) {
+    btn.classList.add("armed"); btn.textContent = `¿Regresar ${state.slot} a como está guardado? Sí`;
+    btn.timer = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = "Descartar cambios"; render(); }, 4000); return;
+  }
+  clearTimeout(btn.timer); btn.classList.remove("armed"); btn.textContent = "Descartar cambios";
+  await refresh({ kind:"load", index:state.index });
+  $("name").dataset.edited = "";
+  toast(`Cambios descartados: ${state.slot} está como lo guardaste.`);
+};
+$("save").onclick = async () => {
+  const btn = $("save");
+  if (!btn.classList.contains("armed")) {
+    btn.classList.add("armed"); btn.textContent = `¿Guardar en ${state.slot}? Sí`;
+    btn.timer = setTimeout(() => { btn.classList.remove("armed"); render(); }, 4000); return;
+  }
+  clearTimeout(btn.timer); btn.classList.remove("armed");
+  const name = $("name").value.trim();
+  if (!/^[\x20-\x7e]{1,20}$/.test(name)) { toast("El nombre lleva de 1 a 20 letras, sin acentos ni ñ", true); return; }
+  await refresh({ kind:"save", name });
+  $("name").dataset.edited = "";
+  presets = [];
+  toast(`Guardado en ${state.slot}. Se guardó una copia del anterior.`);
+};
+
+// ---------- presets ----------
+function showTab(t) {
+  for (const [k, id] of [["edit", "t-edit"], ["list", "t-list"]]) { $(id).setAttribute("aria-selected", t === k); $("v-" + k).hidden = t !== k; }
+  if (t === "list" && !presets.length) loadPresets();
+}
+$("t-edit").onclick = () => showTab("edit");
+$("t-list").onclick = () => showTab("list");
+async function loadPresets() {
+  busy = true; $("reload").disabled = true; $("lstatus").textContent = "leyendo los 120 presets… (unos 6 s)";
+  try { presets = await api("/api/presets"); $("lstatus").textContent = `${presets.length} presets`; renderPresets(); busy = false; render(); }
+  catch (e) { $("lstatus").textContent = "error: " + e.message; }
+  finally { busy = false; $("reload").disabled = false; }
+}
+$("reload").onclick = loadPresets;
+$("filter").oninput = () => renderPresets();
+function renderPresets() {
+  const q = $("filter").value.toLowerCase();
+  const rows = presets.filter(p => !q || [p.slot, p.name, p.amp, p.ds, p.cab].join(" ").toLowerCase().includes(q));
+  if (!rows.length) { $("grid").innerHTML = `<div class="empty">Nada coincide con “${q.replace(/[<&]/g, "")}”.</div>`; return; }
+  $("grid").replaceChildren(...rows.map(p => {
+    const c = document.createElement("button"); c.className = "card" + (state && p.index === state.index ? " cur" : ""); c.dataset.index = p.index;
+    c.innerHTML = `<span class="s"></span><span class="n"></span><span class="d"></span>`;
+    c.querySelector(".s").textContent = p.slot; c.querySelector(".n").textContent = p.name;
+    c.querySelector(".d").textContent = p.on.includes("AMP") ? p.amp : p.on.join(" · ") || "todo apagado";
+    c.classList.toggle("picked", !!pick && (pick.index === p.index || target?.index === p.index));
+    c.title = pick ? (pick.index === p.index ? "Cancelar" : `Elegir ${p.slot} como destino`) : `Cargar ${p.slot} en la pedalera`;
+    c.onclick = async () => {
+      if (pick) { if (pick.index === p.index) setPick(null); else { target = p; renderPresets(); } return; }
+      await refresh({ kind:"load", index:p.index }); toast(`Cargado ${p.slot} · ${p.name}`); renderPresets();
+    };
+    c.draggable = true;
+    c.ondragstart = e => { e.dataTransfer.setData("text/plain", p.index); e.dataTransfer.effectAllowed = "copyMove"; c.classList.add("dragging"); };
+    c.ondragend = () => c.classList.remove("dragging");
+    c.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = e.ctrlKey ? "copy" : "move"; c.classList.add("drop"); };
+    c.ondragleave = () => c.classList.remove("drop");
+    c.ondrop = e => {
+      e.preventDefault(); c.classList.remove("drop");
+      const from = presets[+e.dataTransfer.getData("text/plain")];
+      if (from && from.index !== p.index && !busy) organize(e.ctrlKey ? "copy" : "swap", from, p);
+    };
+    const mv = document.createElement("button"); mv.className = "mv up"; mv.textContent = "⇄";
+    mv.title = `Copiar ${p.slot} en otro lugar`; mv.setAttribute("aria-label", mv.title);
+    mv.onclick = () => setPick(pick?.index === p.index ? null : p);
+    const ren = document.createElement("button"); ren.className = "mv down"; ren.textContent = "✎";
+    ren.title = `Cambiar el nombre de ${p.slot}`; ren.setAttribute("aria-label", ren.title);
+    const wrap = document.createElement("div"); wrap.className = "cardwrap"; wrap.append(c, mv, ren);
+    ren.onclick = () => state && state.modified && state.index === p.index
+      ? toast(`${p.slot} tiene cambios sin guardar: cámbiale el nombre con «Guardar en ${p.slot}» (arriba) o descarta los cambios.`, true)
+      : renameForm(wrap, p);  // renaming the current slot reloads it
+    return wrap;
+  }));
+  orgBar();
+}
+
+// ---------- rename a stored preset without loading it ----------
+function renameForm(wrap, p) {
+  const f = document.createElement("form"); f.className = "rename";
+  f.innerHTML = `<label class="hint"></label><input maxlength="20" required pattern="[ -~]*\\S[ -~]*"><div><button class="btn primary">Guardar</button><button type="button" class="btn">Cancelar</button></div>`;
+  const input = f.querySelector("input"), [ok, cancel] = f.querySelectorAll("button");
+  f.querySelector("label").textContent = `Nombre de ${p.slot}`; input.value = p.name;
+  input.title = "Hasta 20 letras sin acentos, números o símbolos"; input.setAttribute("aria-label", `Nombre de ${p.slot}`);
+  cancel.onclick = renderPresets;
+  input.onkeydown = e => { if (e.key === "Escape") renderPresets(); };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (name === p.name) { renderPresets(); return; }
+    ok.disabled = cancel.disabled = true; ok.textContent = "Guardando…";
+    if (await renamePreset(p, name)) {
+      toast(`${p.slot} ahora se llama «${name}».`, false, { label:"Deshacer", run:() => renamePreset(presets[p.index], p.name) });
+    } else { ok.disabled = cancel.disabled = false; ok.textContent = "Guardar"; }
+  };
+  wrap.replaceChildren(f); input.focus(); input.select();
+}
+async function renamePreset(p, name) {
+  await refresh({ kind:"rename", to:p.index, name });
+  if (!$("dot").classList.contains("ok")) return false;
+  presets[p.index] = { ...presets[p.index], name };
+  renderPresets(); if (!$("backups").hidden) showBackups();
+  return true;
+}
+
+// ---------- organize: copy / swap, undo from backups ----------
+let pick = null, target = null;  // the preset chosen with ⇄ and the one it goes to
+function setPick(p) { pick = p; target = null; renderPresets(); }
+const presetLabel = p => `${p.slot} «${p.name}»`;
+function orgBar() {
+  const bar = $("org"); bar.hidden = !pick; bar.replaceChildren();
+  if (!pick) return;
+  const what = document.createElement("span"); what.className = "what";
+  const cancel = document.createElement("button"); cancel.className = "btn"; cancel.textContent = "Cancelar"; cancel.onclick = () => setPick(null);
+  if (!target) { what.textContent = `Copiar ${presetLabel(pick)}: toca el lugar donde va la copia.`; bar.append(what, cancel); return; }
+  what.textContent = `${presetLabel(pick)} → ${presetLabel(target)}`;
+  const copy = document.createElement("button"); copy.className = "btn primary"; copy.textContent = `Copiar ${pick.slot} en ${target.slot}`;
+  copy.onclick = () => organize("copy", pick, target);
+  const note = document.createElement("span"); note.className = "note";
+  note.textContent = `Se reemplaza ${target.slot}; antes se guarda un respaldo y en el aviso tienes “Deshacer”.`;
+  bar.append(what, copy, cancel, note);
+}
+async function organize(kind, a, b) {
+  a = { ...a }; b = { ...b };  // as they were before the change, for the list and for Deshacer
+  for (const bt of $("org").querySelectorAll("button")) bt.disabled = true;
+  await refresh({ kind, from:a.index, to:b.index });
+  if (!$("dot").classList.contains("ok")) { orgBar(); return; }
+  presets[b.index] = { ...a, index:b.index, slot:b.slot };
+  if (kind === "swap") presets[a.index] = { ...b, index:a.index, slot:a.slot };
+  pick = target = null; renderPresets();
+  if (!$("backups").hidden) showBackups();
+  if (undoing) { toast(`Deshecho: ${a.slot} y ${b.slot} como estaban.`); return; }
+  const undo = { label:"Deshacer", run:() => undoOrganize(kind, a, b) };
+  toast(kind === "copy" ? `${a.slot} copiado en ${b.slot}.` : `${a.slot} y ${b.slot} intercambiados.`, false, undo);
+}
+let undoing = false;
+async function undoOrganize(kind, a, b) {
+  undoing = true;
+  try {
+    if (kind === "swap") { await organize("swap", presets[a.index], presets[b.index]); return; }
+    const kept = (await api("/api/backups")).find(r => r.index === b.index);  // newest backup of b
+    if (!kept) { toast("No encontré el respaldo para deshacer", true); return; }
+    await refresh({ kind:"restore", file:kept.file });
+    if ($("dot").classList.contains("ok")) { presets[b.index] = { ...b }; renderPresets(); toast(`Deshecho: ${b.slot} regresó a «${b.name}».`); }
+  } catch (e) { toast("No se pudo deshacer: " + e.message, true); }
+  finally { undoing = false; }
+}
+$("showbackups").onclick = () => {
+  const open = $("backups").hidden; $("backups").hidden = !open; $("showbackups").setAttribute("aria-expanded", open);
+  if (open) showBackups();
+};
+// ---------- export / import ----------
+$("export").onclick = async () => {
+  const btn = $("export"); btn.disabled = true; btn.textContent = "Leyendo los 120 presets… (unos 12 s)";
+  busy = true;
+  try {
+    const doc = await api("/api/export");
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 1)], { type:"application/json" }));
+    a.download = `tankpro-presets-${stamp}.json`; a.click(); URL.revokeObjectURL(a.href);
+    toast("Listo: se descargó el archivo con tus 120 presets.");
+  } catch (e) { toast("No se pudo exportar: " + e.message, true); }
+  finally { busy = false; btn.disabled = false; btn.textContent = "Exportar todos"; }
+};
+$("importfile").onchange = async () => {
+  const f = $("importfile").files[0]; $("importfile").value = "";
+  if (!f) return;
+  let doc;
+  try { doc = JSON.parse(await f.text()); } catch { toast("Ese archivo no es de presets (no es JSON)", true); return; }
+  const found = Array.isArray(doc.presets) ? doc.presets : doc.raw ? [doc] : [];
+  const rows = found.filter(p => typeof p.raw === "string" && p.raw.replace(/\s/g, "").length === 776);
+  if (!rows.length) { toast("No encontré presets de TANK PRO en ese archivo", true); return; }
+  showImports(f.name, rows);
+};
+function showImports(file, rows) {
+  const box = $("imports"); box.hidden = false; box.replaceChildren();
+  const h = document.createElement("h3"); h.textContent = `Importar de ${file}`;
+  const close = document.createElement("button"); close.className = "btn"; close.textContent = "Cerrar"; close.onclick = () => { box.hidden = true; };
+  const p = document.createElement("p"); p.className = "hint"; p.style.margin = "0 0 6px";
+  p.textContent = "Elige a qué lugar va cada preset. Lo que había ahí se guarda en Respaldos antes de reemplazarlo.";
+  box.append(h, p);
+  for (const r of rows) {
+    const row = document.createElement("div"); row.className = "row";
+    const who = document.createElement("span"); who.className = "who";
+    who.textContent = (Number.isInteger(r.index) ? `${slotOf(r.index)} · ` : "") + (r.name || "(sin nombre)");
+    const to = document.createElement("select"); to.className = "model"; to.setAttribute("aria-label", `Lugar para ${r.name}`);
+    for (let i = 0; i < 120; i++) to.add(new Option(`${slotOf(i)}${presets[i] ? " · " + presets[i].name : ""}`, i));
+    to.value = Number.isInteger(r.index) && r.index < 120 ? r.index : (state ? state.index : 0);
+    const bt = document.createElement("button"); bt.className = "btn";
+    const label = () => `Importar en ${slotOf(+to.value)}`; bt.textContent = label();
+    to.onchange = () => { bt.classList.remove("armed"); bt.textContent = label(); };
+    bt.onclick = async () => {
+      if (!bt.classList.contains("armed")) {
+        bt.classList.add("armed"); bt.textContent = `¿Reemplazar ${slotOf(+to.value)}? Sí`;
+        bt.timer = setTimeout(() => { bt.classList.remove("armed"); bt.textContent = label(); }, 5000); return;
+      }
+      clearTimeout(bt.timer); bt.classList.remove("armed"); bt.disabled = true; bt.textContent = "Importando…";
+      await refresh({ kind:"import", to:+to.value, raw:r.raw });
+      bt.disabled = false; bt.textContent = label();
+      if (!$("dot").classList.contains("ok")) return;
+      const i = +to.value, was = presets[i] ? presets[i].name : "";
+      const undo = { label:"Deshacer", run:async () => {
+        const kept = (await api("/api/backups")).find(k => k.index === i);  // the copy saved just before importing
+        if (!kept) { toast("No encontré el respaldo para deshacer", true); return; }
+        await refresh({ kind:"restore", file:kept.file });
+        if ($("dot").classList.contains("ok")) { toast(`Deshecho: ${slotOf(i)} regresó a «${was}».`); loadPresets(); }
+      } };
+      toast(`«${r.name}» importado en ${slotOf(i)}.`, false, undo);
+      await loadPresets(); if (!$("backups").hidden) showBackups();
+    };
+    row.append(who, to, bt); box.append(row);
+  }
+  box.append(close);
+}
+const slotOf = i => `${Math.floor(i / 4) + 1}${"ABCD"[i % 4]}`;
+
+async function showBackups() {
+  const box = $("backups"); box.innerHTML = "<h3>Respaldos</h3><p class='hint' style='margin:0 0 6px'>Lo que había en cada lugar antes de guardar, copiar, intercambiar o regresar. Regresarlo también deja respaldo de lo actual.</p>";
+  let rows;
+  try { rows = await api("/api/backups"); } catch (e) { box.append("No se pudieron leer: " + e.message); return; }
+  if (!rows.length) { box.append("Todavía no hay respaldos."); return; }
+  for (const r of rows) {
+    const row = document.createElement("div"); row.className = "row";
+    const when = document.createElement("span"); when.className = "when"; when.textContent = new Date(r.at * 1000).toLocaleString("es-MX", { dateStyle:"short", timeStyle:"short" });
+    const who = document.createElement("span"); who.className = "who"; who.textContent = `${r.slot} · ${r.name}`;
+    const bt = document.createElement("button"); bt.className = "btn"; bt.textContent = `Regresar a ${r.slot}`;
+    bt.onclick = async () => {
+      if (!bt.classList.contains("armed")) {
+        bt.classList.add("armed"); bt.textContent = `¿Reemplazar lo que hay en ${r.slot}? Sí`;
+        bt.timer = setTimeout(() => { bt.classList.remove("armed"); bt.textContent = `Regresar a ${r.slot}`; }, 5000); return;
+      }
+      clearTimeout(bt.timer); bt.disabled = true; bt.textContent = "Regresando…";
+      await refresh({ kind:"restore", file:r.file });
+      if (!$("dot").classList.contains("ok")) { bt.disabled = false; bt.textContent = `Regresar a ${r.slot}`; bt.classList.remove("armed"); return; }
+      toast(`${r.slot} regresó a «${r.name}».`);
+      await loadPresets(); showBackups();
+    };
+    row.append(when, who, bt); box.append(row);
+  }
+}
+
+// ---------- updates ----------
+async function checkUpdate() {
+  try {
+    const u = await api("/api/update");
+    if (!u.offer) return;
+    $("update-text").textContent = `Hay una versión nueva: ${u.offer.version} (tienes ${u.current}).`;
+    $("update").hidden = false;
+  } catch { /* sin internet: no pasa nada */ }
+}
+$("update-btn").onclick = async () => {
+  const btn = $("update-btn"); btn.disabled = true; btn.textContent = "Actualizando…";
+  try {
+    const r = await api("/api/update", {});
+    $("update-text").textContent = `Instalada la ${r.installed}. Reiniciando…`;
+    // The server restarts half a second after answering; wait for the new one.
+    setTimeout(() => { const back = setInterval(async () => { try { await fetch("/api/models"); clearInterval(back); location.reload(); } catch {} }, 1000); }, 2000);
+  } catch (e) { btn.disabled = false; btn.textContent = "Reintentar"; toast("No se pudo actualizar: " + e.message, true); }
+};
+checkUpdate();
+
+// ---------- start ----------
+api("/api/models").then(m => { models = m; refresh(); openTone3000(); }).catch(e => online(false, "sin servidor: " + e.message));
+setInterval(() => { if (!busy && !interacting && !$("v-edit").hidden) refresh(); }, 3000);
+</script>
+</body>
+</html>
