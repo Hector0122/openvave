@@ -30,6 +30,7 @@ from typing import Any
 
 from openvave.errors import OpenvaveError, UnsafeCommandError
 from openvave.tank_pro import (
+    NAME_TABLES,
     TankPro,
     blocks,
     chain,
@@ -83,6 +84,25 @@ def presets_json(stored: tuple[bytes, ...]) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def models_json(connect: Connect) -> dict[str, list[str]]:
+    """Model names per block: the manual's, or the pedal's where it lists another (a loaded IR)."""
+    names = {block: list(model_names(block)) for block in BLOCKS}
+
+    async def run() -> dict[str, list[str]]:
+        async with connect() as pedal:
+            return {block: await pedal.model_names(block) for block in NAME_TABLES}
+
+    try:
+        listed = asyncio.run(run())
+    except OpenvaveError:
+        return names  # pedal unplugged or busy: the page still works with the manual's names
+    for block, live in listed.items():
+        names[block] = [
+            m if m.startswith(n) else n for m, n in zip(names[block], live, strict=True)
+        ]
+    return names
 
 
 def handle_presets(connect: Connect) -> list[dict[str, Any]]:
@@ -183,8 +203,7 @@ def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
                 icon = files("openvave").joinpath("tank_pro_icon.svg").read_bytes()
                 self._send(200, icon, "image/svg+xml")
             elif self.path == "/api/models":
-                body = json.dumps({b: model_names(b) for b in BLOCKS}).encode()
-                self._send(200, body, "application/json")
+                self._answer(lambda: models_json(connect))
             elif self.path == "/api/update":
                 self._answer(update_status)
             elif self.path == "/api/presets":

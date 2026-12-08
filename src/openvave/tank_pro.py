@@ -8,6 +8,7 @@ no image header. Nothing here uses the Tank-G byte map. Writes are limited to th
 from __future__ import annotations
 
 import io
+import math
 import wave
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -44,6 +45,11 @@ from openvave.protocol.tank_pro_writes import (
 from openvave.session import DEFAULT_TIMEOUT, TankG
 from openvave.tank_pro_models import BLOCKS, EFFECTS, MODELS
 from openvave.transport import Transport
+
+# Model name lists, type 5 (captured from M-EFCS): block → (address, count), 14 bytes each.
+NAME_TABLES = {"CAB": (0x80000000, 90), "AMP": (0x90000000, 90), "DS": (0xA0000000, 30)}
+NAME_ENTRY = 14
+READ_CHUNK = 1015  # the largest read M-EFCS asks for
 
 PRESET_SIZE = 388
 PRESET_COUNT = 120
@@ -302,6 +308,18 @@ class TankPro:
         """Set the current preset's volume, 0–100 (not saved)."""
         await self._write(VOLUME, volume.to_bytes(2, "little", signed=True))
 
+    async def model_names(self, block: str) -> list[str]:
+        """The DS, AMP or CAB model names as the pedal lists them (13 characters at most; a CAB
+        loaded with an IR shows the IR's name)."""
+        address, count = NAME_TABLES[block]
+        data = b""
+        while len(data) < count * NAME_ENTRY:
+            size = min(READ_CHUNK, count * NAME_ENTRY - len(data))
+            data += await self._read(_Read(5, address + len(data), size))
+        return [
+            preset_name(data[i : i + NAME_ENTRY]).rstrip() for i in range(0, len(data), NAME_ENTRY)
+        ]
+
     async def read_stored(self, index: int) -> bytes:
         """Stored preset ``index`` (0–119)."""
         return await self._read(stored_preset(index))
@@ -326,22 +344,55 @@ class TankPro:
         return TankProBackup(self.identity, datetime.now(UTC), first, current, global_block)
 
 
+PEDAL_RATE = 44100
+_ZEROS = 32  # sinc zero crossings on each side of the interpolation kernel
+
+
 def read_ir_wav(data: bytes) -> list[int]:
-    """The samples of a 44.1 kHz mono PCM WAV as signed 24-bit values, cut to the pedal's 2048."""
+    """The samples of a mono PCM WAV (16/24/32-bit) as signed 24-bit values at 44.1 kHz, cut to
+    the pedal's 2048. Other rates (8–192 kHz) are converted, keeping the IR's level."""
     try:
         with wave.open(io.BytesIO(data)) as wav:
             channels, rate, width = wav.getnchannels(), wav.getframerate(), wav.getsampwidth()
-            raw = wav.readframes(IR_SAMPLES)
+            need = math.ceil(IR_SAMPLES * rate / PEDAL_RATE) + 2 * _ZEROS * max(
+                1, rate // PEDAL_RATE
+            )
+            raw = wav.readframes(need)
     except (wave.Error, EOFError) as err:
         raise ValueError(f"not a PCM WAV file ({err})") from err
     if channels != 1:
         raise ValueError(f"the IR must be mono (this one has {channels} channels)")
-    if rate != 44100:
-        raise ValueError(f"the IR must be 44.1 kHz (this one is {rate} Hz)")
+    if not 8000 <= rate <= 192000:
+        raise ValueError(f"unsupported sample rate: {rate} Hz")
     if width not in (2, 3, 4):
         raise ValueError(f"unsupported sample size: {8 * width} bits")
     shift = 8 * (width - 3)  # 16-bit up, 32-bit down to 24
     samples = [
         int.from_bytes(raw[i : i + width], "little", signed=True) for i in range(0, len(raw), width)
     ]
-    return [s >> shift if shift > 0 else s << -shift for s in samples]
+    samples = [s >> shift if shift > 0 else s << -shift for s in samples]
+    if rate == PEDAL_RATE:
+        return samples[:IR_SAMPLES]
+    limit = (1 << 23) - 1
+    return [max(-limit - 1, min(limit, round(v))) for v in resample(samples, rate, PEDAL_RATE)]
+
+
+def resample(samples: Sequence[float], rate: int, to: int) -> list[float]:
+    """Band-limited resampling of an impulse response (windowed sinc, Blackman window), at most
+    2048 output samples. Scaled by ``rate / to`` so the IR's frequency response keeps its level."""
+    step = rate / to  # input samples per output sample
+    cut = min(1.0, to / rate)  # low-pass below the lower Nyquist frequency
+    half = _ZEROS / cut  # kernel half-width in input samples
+    count = min(IR_SAMPLES, math.ceil(len(samples) / step))
+    out = []
+    for n in range(count):
+        t = n * step
+        total = 0.0
+        for k in range(max(0, math.ceil(t - half)), min(len(samples), math.floor(t + half) + 1)):
+            d = t - k
+            x = math.pi * cut * d
+            sinc = math.sin(x) / x if x else 1.0
+            w = 0.42 + 0.5 * math.cos(math.pi * d / half) + 0.08 * math.cos(2 * math.pi * d / half)
+            total += samples[k] * cut * sinc * w
+        out.append(total * step)
+    return out

@@ -182,13 +182,31 @@ same day (file `openvave-prueba-ir.wav`, name `desde la PC`): the pedal showed C
    - bytes 0–3 `CAB\0`; 4–17 name, ASCII padded with NUL (13 characters at most, M-EFCS cuts
      longer names); 18–19 `01 32` (meaning unknown, sent unchanged);
    - bytes 20–6163: 2048 samples, signed 24-bit little-endian, **exactly the file's samples**
-     (no conversion, no normalisation); a shorter file is padded with zeros.
+     (no conversion, no normalisation); a shorter file is padded with zeros. M-EFCS only takes
+     44.1 kHz files; openvave converts other rates itself (windowed sinc, level kept).
    M-EFCS sends this first with an empty name.
 2. **Audition**: type 5 at `0xA0000000`, one byte `02`.
 3. **Name**: the 20-byte header again (type 5 at `0`) with the name.
-4. **Store**: type 5 at `0xF0000000 + 0x100 + model`, one byte `00` (`0xF0000139` for model 57).
+4. **Store**: type 5 at `0xF0000000 + 0x100 + model`, one byte `00` (`0xF0000139` for model 57,
+   `0xF0000138` for model 56 in a second upload: the numbering holds).
    Only model 57 is confirmed; openvave refuses the others until a second one is checked.
 
-Before the upload M-EFCS read type 5 at `0xD0000000` (device info), `0x80000000`, `0x90000000`,
-`0xA0000000` and type 4 at `0x10000000`, `0x20000000`, `0x70200000`, `0x70600000` (not decoded;
-probably the CAB name list).
+## Name lists (observed, 2026-12-08)
+
+When it connects, M-EFCS reads these (all answered; data seen after the two IR uploads):
+
+| Type | Address | Size | Content |
+|---|---|---|---|
+| 5 | `0x80000000` | 90 × 14 | CAB model names, NUL-padded, cut to 13 characters (`RonaldJC120_C`); a CAB loaded with an IR shows the IR's name |
+| 5 | `0x90000000` | 90 × 14 | AMP model names (`CT-RJ20-CL`, …) |
+| 5 | `0xA0000000` | 30 × 14 | DS model names (`CT-D805F-OD`, …) |
+| 4 | `0x70200000` | 120 × 17 | stored preset names, NUL-padded (2040 bytes; read in 1015-byte parts) |
+| 4 | `0x70600000` | 10 | `AM4\0AM4\0\0{` (unknown) |
+| 5 | `0xD0000000` | 32 | device info |
+
+It then polls the global block and `0x70600000` once a second.
+
+## Chain order write (observed, not yet used by openvave)
+
+M-EFCS reorders the chain with one edit-buffer write of the 10 order bytes: type 4 at
+`0x10000022` (offset 34) × 10, e.g. `00 01 03 04 05 06 07 02 08 09`.

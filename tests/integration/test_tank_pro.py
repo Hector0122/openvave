@@ -56,6 +56,12 @@ class Pedal:
         self.current = bytearray(_named(b"EDITED"))
         self.commits = 0
         self.ir_frames: list[bytes] = []
+        self.ir = bytearray(6164)
+        self.names = {  # type-5 model name tables, 14 bytes per name
+            0x80000000: b"".join(b"CAB%d" % i + bytes(14 - len(b"CAB%d" % i)) for i in range(90)),
+            0x90000000: bytes(90 * 14),
+            0xA0000000: bytes(30 * 14),
+        }
 
     def reply(self, frame: bytes) -> bytes:
         self.commands.append(frame[2])
@@ -65,7 +71,19 @@ class Pedal:
         address, length = int.from_bytes(body[1:5], "little"), int.from_bytes(body[5:8], "little")
         if frame[2] == 0x22 and body[0] == 5:  # IR buffer, audition, store
             self.ir_frames.append(frame)
+            if address < len(self.ir):
+                self.ir[address : address + length] = body[8:]
+            elif address >= 0xF0000100:  # the store names the CAB after the IR
+                at = (address - 0xF0000100) * 14
+                table = bytearray(self.names[0x80000000])
+                table[at : at + 14] = self.ir[4:18]
+                self.names[0x80000000] = bytes(table)
             return ACK
+        if frame[2] == 0x23 and body[0] == 5:
+            base = address & 0xFFF00000
+            data = self.names[base][address - base : address - base + length]
+            out = body + data
+            return b"\0\x59\x23" + len(out).to_bytes(3, "little") + out + bytes([~sum(out) & 0xFF])
         if frame[2] == 0x22 and 0xE0000000 <= address < 0xE0000000 + PRESET_COUNT:
             index = address - 0xE0000000
             self.current = bytearray(self.stored[index * PRESET_SIZE : (index + 1) * PRESET_SIZE])
@@ -353,8 +371,11 @@ def test_ui_loads_an_ir_into_cab_58_and_selects_it(pedal: Pedal) -> None:
     assert pedal.ir_frames == captured  # exactly what M-EFCS sent
     assert pedal.current[54 + 5] == 57  # the current preset now uses CAB #58
     assert next(b for b in shown["blocks"] if b["block"] == "CAB")["model"] == 57
+    with_names = tank_pro_ui.models_json(TankPro.connect_usb)
+    assert with_names["CAB"][57] == "openvave-prue"  # the pedal's own list shows the IR
+    assert with_names["CAB"][0] == "CAB0" and with_names["AMP"][0] == "CT-RJ20-CL"  # blank → manual
     pedal.ir_frames.clear()
-    for bad in ({**change, "model": 10}, {**change, "name": "ñ"}, {**change, "wav": "AAAA"}):
+    for bad in ({**change, "model": 90}, {**change, "name": "ñ"}, {**change, "wav": "AAAA"}):
         with pytest.raises((ValueError, UnsafeCommandError)):
             tank_pro_ui.handle(TankPro.connect_usb, bad)
     assert pedal.ir_frames == []

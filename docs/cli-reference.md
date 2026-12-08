@@ -326,9 +326,10 @@ preset (signal chain, block switches, models, values as knobs, volume, BPM) and 
 are lost when another preset is loaded. "Mis presets" lists the 120 stored presets and loads one
 with a click. "Guardar en {slot}" (two clicks) renames and stores the current preset in its slot,
 after copying the old one to `<backup dir>/tankpro-slots/`. In the CAB block, "Cargar IR" stores
-a 44.1 kHz mono PCM WAV (16/24/32-bit, cut to 2048 samples) as CAB #58 (the only model allowed so
-far; it replaces that cabinet permanently and cannot be read back) and selects it in the current
-preset. Chain order is not offered. Each
+a mono PCM WAV (16/24/32-bit; other rates than 44.1 kHz are converted keeping the IR's level;
+cut to 2048 samples) as the CAB model chosen (it replaces
+that cabinet permanently and the old one cannot be read back) and selects it in the current preset.
+Model lists show the pedal's own names, so a CAB loaded with an IR shows the IR's name. Chain order is not offered. Each
 request opens and closes its own USB session. Only the page itself may post changes (JSON body and
 `127.0.0.1`/`localhost` Host required).
 

@@ -1,5 +1,5 @@
 {
- "description": "M-EFCS 2.x on Android uploading a 1024-sample IR to CAB #58 of a TANK PRO fw 40 over BLE (btsnoop, ATT write-without-response on the vendor characteristic). Frames in order: the file buffer (type 5, 7 chunks), audition (0xA0000000 = 02), the header again with the name, store into CAB #58 (0xF0000000 + 0x100 + 57). Every frame answered with the ACK.",
+ "description": "M-EFCS 2.x on Android uploading a 1024-sample IR to CAB #58 of a TANK PRO fw 40 over BLE (btsnoop, ATT write-without-response on the vendor characteristic). Frames in order: the file buffer (type 5, 7 chunks), audition (0xA0000000 = 02), the header again with the name, store into CAB #58 (0xF0000000 + 0x100 + 57). Every frame answered with the ACK. store_cab_57: the store frame of a second upload, into CAB #57 (model 56).",
  "ir": "synthetic: 44.1 kHz, 24-bit, mono, 1024 samples; sample 0 = round(0.9*8388607), sample i>0 = round(0.35*exp(-i/60)*random.uniform(-1,1)*8388607) with random.seed(1234)",
  "name": "openvave-prue",
  "cab": 57,
@@ -14,5 +14,6 @@
   "00 59 22 09 00 00 05 00 00 00 a0 01 00 00 02 57",
   "00 59 22 1c 00 00 05 00 00 00 00 14 00 00 43 41 42 00 6f 70 65 6e 76 61 76 65 2d 70 72 75 65 00 01 32 a0",
   "00 59 22 09 00 00 05 39 01 00 f0 01 00 00 00 cf"
- ]
+ ],
+ "store_cab_57": "00 59 22 09 00 00 05 38 01 00 f0 01 00 00 00 d0"
 }

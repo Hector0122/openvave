@@ -130,9 +130,7 @@ IR_SIZE = IR_HEADER + 3 * IR_SAMPLES
 IR_CHUNK = 1015
 IR_AUDITION = 0xA0000000
 IR_STORE = 0xF0000100
-# shortcut: only CAB #58 (model 57) was stored and checked on the pedal; allow the other models
-# once a second one confirms the 0x100 + model numbering.
-IR_MODELS = (57,)
+IR_MODELS = range(90)  # every CAB model; 0x100 + model confirmed with #57 and #58
 _IR_TAIL = b"\x01\x32"  # as M-EFCS sends it; meaning unknown
 _S24 = range(-(1 << 23), 1 << 23)
 
@@ -169,7 +167,7 @@ def build_ir_audition() -> bytes:
 def build_ir_store(model: int) -> bytes:
     """The frame storing the uploaded IR as CAB ``model`` (0-based; permanent)."""
     if model not in IR_MODELS:
-        raise UnsafeCommandError(f"an IR can only be stored in CAB #{IR_MODELS[0] + 1} for now")
+        raise UnsafeCommandError(f"CAB model must be 0–{len(IR_MODELS) - 1}, got {model}")
     return _frame(IR_STORE + model, b"\x00", IR_KIND)
 
 
@@ -189,7 +187,8 @@ def _is_ir_write(frame: bytes, address: int) -> bool:
         return length == expected and starts_ok and frame == _frame(address, frame[14:-1], IR_KIND)
     if frame == build_ir_audition():
         return True
-    return any(frame == build_ir_store(m) for m in IR_MODELS)
+    store = address - IR_STORE
+    return store in IR_MODELS and frame == build_ir_store(store)
 
 
 def is_allowed_write(frame: bytes) -> bool:

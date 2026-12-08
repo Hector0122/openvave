@@ -243,12 +243,14 @@ function render() {
   for (const c of document.querySelectorAll(".card")) c.classList.toggle("cur", +c.dataset.index === state.index);
 }
 
+const modelName = b => (models[b.block] || [])[b.model] ?? b.model_name ?? "modelo " + (b.model + 1);
 function tile(b) {
   const el = document.createElement("div");
   el.className = "tile" + (b.on ? " on" : "") + (b.block === selected ? " sel" : "");
   el.setAttribute("role", "listitem");
   el.innerHTML = `<button class="led" aria-label="${b.on ? "Apagar" : "Encender"} ${BLOCK_NAMES[b.block]}" aria-pressed="${b.on}"></button>
-    <div class="b">${b.block}</div><div class="m">${b.model_name ?? "modelo " + (b.model + 1)}</div>`;
+    <div class="b">${b.block}</div><div class="m"></div>`;
+  el.querySelector(".m").textContent = modelName(b);
   el.querySelector(".led").onclick = e => { e.stopPropagation(); change({ kind:"switch", block:b.block, on:!b.on }); };
   el.onclick = () => { selected = b.block; render(); };
   el.tabIndex = 0; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.onclick(); } };
@@ -288,41 +290,47 @@ function editor(b) {
 }
 
 // ---------- IR ----------
-const IR_MODEL = 57;  // only CAB #58 is allowed for now (the server refuses others)
-let irFile = null, irName = "";  // kept across the 3 s re-render
+let irFile = null, irName = "", irTarget = 57;  // kept across the 3 s re-render; #58 by default
 function irPanel() {
   const box = document.createElement("div"); box.className = "ir";
-  const target = (models.CAB || [])[IR_MODEL] || "";
   box.innerHTML = `<h3>Cargar IR (.wav)</h3>
-    <p>Reemplaza el gabinete #${IR_MODEL + 1} ${target ? "(" + target + ")" : ""} y queda guardado en la pedalera. WAV mono de 44.1 kHz; si dura más de 2048 muestras se recorta.</p>
+    <p>El IR reemplaza el gabinete que elijas y queda guardado en la pedalera. WAV mono; si no es de 44.1 kHz (por ejemplo 48 kHz) se convierte, y si dura más de 2048 muestras (46 ms) se recorta.</p>
+    <select class="model" aria-label="Gabinete que se reemplaza"></select>
     <input type="file" accept=".wav,audio/wav" aria-label="Archivo IR"><span class="sub"></span>
     <input type="text" maxlength="13" placeholder="Nombre (13 letras)" aria-label="Nombre del IR" spellcheck="false">
-    <button class="btn primary" disabled>Cargar en #${IR_MODEL + 1}</button>`;
-  const [file, name, btn] = box.querySelectorAll("input[type=file], input[type=text], button");
+    <button class="btn primary" disabled></button>`;
+  const [target, file, name, btn] = box.querySelectorAll("select, input[type=file], input[type=text], button");
+  (models.CAB || []).forEach((n, i) => target.add(new Option(`Reemplazar #${i + 1}. ${n}`, i)));
+  target.value = irTarget;
   const chosen = box.querySelector(".sub");
-  const ready = () => { btn.disabled = !irFile; chosen.textContent = irFile ? irFile.name + " (clic para cambiar)" : ""; file.hidden = !!irFile; };
+  const label = () => `Cargar en #${irTarget + 1}`;
+  const ready = () => { btn.disabled = !irFile; btn.textContent = label(); chosen.textContent = irFile ? irFile.name + " (clic para cambiar)" : ""; file.hidden = !!irFile; };
   chosen.style.cursor = "pointer"; chosen.onclick = () => { irFile = null; file.value = ""; ready(); };
   name.value = irName; ready();
   name.oninput = () => { irName = name.value; };
+  target.onchange = () => { irTarget = +target.value; btn.classList.remove("armed"); ready(); };
   file.onchange = () => {
     irFile = file.files[0] || null;
     if (irFile && !name.value) irName = name.value = irFile.name.replace(/\.wav$/i, "").replace(/[^\x20-\x7e]/g, "").slice(0, 13);
     ready();
   };
-  for (const el of [file, name]) { el.onfocus = () => interacting = true; el.onblur = () => interacting = false; }
+  for (const el of [target, file, name]) { el.onfocus = () => interacting = true; el.onblur = () => interacting = false; }
   btn.onclick = async () => {
     if (!btn.classList.contains("armed")) {
-      btn.classList.add("armed"); btn.textContent = `¿Reemplazar #${IR_MODEL + 1}? Sí`;
-      btn.timer = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = `Cargar en #${IR_MODEL + 1}`; }, 4000); return;
+      btn.classList.add("armed"); btn.textContent = `¿Reemplazar #${irTarget + 1} (${models.CAB[irTarget]})? Sí`;
+      btn.timer = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = label(); }, 5000); return;
     }
     clearTimeout(btn.timer); btn.classList.remove("armed"); btn.disabled = true; btn.textContent = "Cargando…";
     interacting = false;
     const bytes = new Uint8Array(await irFile.arrayBuffer());
     let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    const label = name.value.trim();
-    await refresh({ kind:"ir", model:IR_MODEL, name:label, wav:btoa(bin) });
-    if ($("dot").classList.contains("ok")) toast(`IR “${label}” guardado en el gabinete #${IR_MODEL + 1}; ya suena en este preset.`);
+    const named = name.value.trim(), slot = irTarget;
+    await refresh({ kind:"ir", model:slot, name:named, wav:btoa(bin) });
+    if (!$("dot").classList.contains("ok")) return;
+    try { models = await api("/api/models"); } catch { /* keeps the old names */ }
     irFile = null; irName = "";
+    render();
+    toast(`IR “${named}” guardado en el gabinete #${slot + 1}; ya suena en este preset.`);
   };
   return box;
 }

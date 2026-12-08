@@ -58,11 +58,19 @@ def test_bad_ir_is_refused(name: str, samples: list[int]) -> None:
         ir_buffer(name, samples)
 
 
-def test_only_cab_58_can_be_stored_for_now() -> None:
+def test_store_numbering_matches_both_captured_slots() -> None:
+    import json
+
+    from tests.support.captures import IR_UPLOAD
+
+    assert build_ir_store(57) == CAPTURED[-1]  # CAB #58 → 0xF0000139
+    store_57 = bytes.fromhex(json.loads(IR_UPLOAD.read_text())["store_cab_57"])
+    assert build_ir_store(56) == store_57  # CAB #57 → 0xF0000138
+    assert all(is_allowed_write(build_ir_store(m)) for m in range(90))
     with pytest.raises(UnsafeCommandError):
-        build_ir_store(10)
-    other = _frame(0xF0000100 + 10, b"\x00", IR_KIND)
-    assert not is_allowed_write(other)
+        build_ir_store(90)
+    assert not is_allowed_write(_frame(0xF0000100 + 90, b"\x00", IR_KIND))
+    assert not is_allowed_write(_frame(0xF0000100 - 1, b"\x00", IR_KIND))
 
 
 @pytest.mark.parametrize(
@@ -103,7 +111,7 @@ def test_read_ir_wav_converts_to_24_bit_and_cuts_at_2048() -> None:
     "data",
     [
         _wav([1, 2], channels=2),
-        _wav([1, 2], rate=48000),
+        _wav([1, 2], rate=4000),
         _wav([1, 2], width=1),
         b"not a wav at all",
     ],
@@ -111,3 +119,32 @@ def test_read_ir_wav_converts_to_24_bit_and_cuts_at_2048() -> None:
 def test_read_ir_wav_refuses_what_the_pedal_cannot_take(data: bytes) -> None:
     with pytest.raises(ValueError):
         read_ir_wav(data)
+
+
+def _response(h: list[int], rate: int, freq: float) -> float:
+    import cmath
+    import math
+
+    return abs(sum(v * cmath.exp(-2j * math.pi * freq * k / rate) for k, v in enumerate(h)))
+
+
+@pytest.mark.parametrize("rate", [48000, 96000, 22050])
+def test_other_rates_are_converted_keeping_the_frequency_response(rate: int) -> None:
+    import math
+    import random
+
+    rng = random.Random(7)
+    raw = [rng.uniform(-1, 1) * math.exp(-i / (rate / 240)) for i in range(rate // 20)]
+    ir = [round(sum(raw[max(0, i - 3) : i + 1]) * 1_000_000) for i in range(len(raw))]
+    out = read_ir_wav(_wav(ir, rate=rate))
+    assert len(out) == 2048
+    top = min(rate, 44100) / 2 * 0.8  # well below the lower Nyquist frequency
+    for freq, tolerance_db in ((0, 0.1), (100, 0.1), (1000, 0.1), (top / 2, 0.1), (top, 0.25)):
+        ratio = _response(out, 44100, freq) / _response(ir, rate, freq)
+        assert abs(20 * math.log10(ratio)) < tolerance_db, (rate, freq)
+
+
+def test_a_converted_ir_never_leaves_the_24_bit_range() -> None:
+    loud = ([8388607] * 50 + [-8388608] * 50) * 4  # full-scale square: overshoots when converted
+    out = read_ir_wav(_wav(loud, rate=48000))
+    assert max(out) == 8388607 and min(out) == -8388608
