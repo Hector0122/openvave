@@ -57,8 +57,7 @@ lo puede leer de vuelta, así que prueba solo en los lugares de la tabla.
 - [ ] **8. La cadena de efectos se acomoda.**
   - Haz esto: haz la ventana de la app angosta.
   - Debe pasar: los bloques bajan a dos filas, sin barra de desplazamiento.
-
-- [ ] **10. Reordenar la cadena.**
+- [ ] **9. Reordenar la cadena.**
   - Haz esto: en el preset 30D, arrastra un bloque (por ejemplo DLY) sobre otro (MOD). Luego
     prueba los botones ◀ ▶ en el editor de un bloque.
   - Debe pasar: la cadena cambia en la app y en la pedalera, y el sonido sigue el orden nuevo
@@ -68,7 +67,7 @@ lo puede leer de vuelta, así que prueba solo en los lugares de la tabla.
 
 ### Actualización automática (después de publicar la versión 0.8.0)
 
-- [ ] **9. Actualizar desde la app.**
+- [ ] **10. Actualizar desde la app.**
   - Haz esto: cuando salga una versión nueva en GitHub, abre la app.
   - Debe pasar: aparece el aviso "Actualizar". Le das clic y la app se reinicia sola con la
     versión nueva.
