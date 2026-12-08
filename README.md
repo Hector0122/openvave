@@ -39,6 +39,9 @@ driven by [Spec Kit](https://github.com/github/spec-kit).
 Tested firmware: **96**. Other versions still work but print a `warning:` line on stderr, and every
 write on them needs `--experimental`.
 
+The **TANK PRO** (firmware 40) can be read, never written, over USB on Linux: `openvave info --usb`,
+`preset dump --usb`, `preset backup --usb` ([protocol notes](specs/protocol/tank-pro.md)).
+
 ## Documentation
 
 **[docs/](docs/README.md)** explains the pedal, the CLI and the library:

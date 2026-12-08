@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added: read-only support for the TANK PRO over USB
+
+- `openvave info --usb`, `preset dump --usb` and `preset backup --usb` read a TANK PRO (firmware
+  40) through its ALSA MIDI device on Linux: `openvave.tank_pro.TankPro` and
+  `openvave.transport.usb.AlsaMidiTransport`. The backup holds its 120 presets of 388 bytes.
+- Writes to a TANK PRO are blocked: `TankPro` has no write method, its session and the USB
+  transport send only `0x11` and `0x23`, and a `TankG` session refuses a TANK PRO with
+  `HandshakeError`. Protocol notes: `specs/protocol/tank-pro.md`.
+
 ## [0.7.0]
 
 Pedal knowledge for applications. Three things openvave already knew are now public, documented

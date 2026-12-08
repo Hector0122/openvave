@@ -89,6 +89,16 @@ def parse_storage_reply(target: StorageRead, frame: bytes) -> bytes:
     return _read_data(target, frame)
 
 
+def build_raw_read(target: ReadTarget) -> bytes:
+    """Read request for a target of another model (``openvave.tank_pro``)."""
+    return encode_frame(READ, _read_prefix(target))
+
+
+def parse_raw_reply(target: ReadTarget, frame: bytes) -> bytes:
+    """Validate the reply to :func:`build_raw_read` and return its data bytes."""
+    return _read_data(target, frame)
+
+
 def build_write(target: WriteTarget, data: bytes) -> bytes:
     """The ``0x22`` frame writing ``data`` to an allowlisted ``target``: the only way to encode one.
 

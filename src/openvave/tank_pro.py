@@ -1,0 +1,178 @@
+"""``TankPro``: a read-only session with an M-VAVE TANK PRO (``specs/protocol/tank-pro.md``).
+
+The TANK PRO speaks the Tank-G's frames but stores different data: 120 presets of 388 bytes with
+no image header. Nothing here uses the Tank-G byte map, and there is no write method.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from types import TracebackType
+from typing import Any
+
+from openvave._jsonform import hex_bytes, identity_json
+from openvave.errors import HandshakeError, ProtocolError, UnsafeCommandError
+from openvave.models import DeviceIdentity, DeviceInfo
+from openvave.protocol.commands import ReadTarget, build_raw_read, parse_raw_reply
+from openvave.protocol.frame import QUERY, READ, decode_frame
+from openvave.protocol.identity import TANK_PRO_NAME
+from openvave.session import DEFAULT_TIMEOUT, TankG
+from openvave.transport import Transport
+
+PRESET_SIZE = 388
+PRESET_COUNT = 120
+NAME_SIZE = 20
+"""Bytes 0–19 of a preset: ASCII name padded with NUL. Every other byte is unknown."""
+KIND = "openvave.tank-pro-backup"
+FORMAT_VERSION = 1
+
+
+@dataclass(frozen=True)
+class _Read:
+    type: int
+    address: int
+    length: int
+
+
+GLOBAL = _Read(4, 0x20000000, 4)
+CURRENT_PRESET = _Read(4, 0x10000000, PRESET_SIZE)
+
+
+def stored_preset(index: int) -> ReadTarget:
+    """Read target of stored preset ``index`` (0–119)."""
+    if not 0 <= index < PRESET_COUNT:
+        raise ValueError(f"preset index must be 0–{PRESET_COUNT - 1}, got {index}")
+    return _Read(4, index * PRESET_SIZE, PRESET_SIZE)
+
+
+def preset_name(data: bytes) -> str:
+    """The name stored in a preset (bytes that are not ASCII are shown as ``\\xNN``)."""
+    return data[:NAME_SIZE].split(b"\0", 1)[0].decode("ascii", "backslashreplace")
+
+
+@dataclass(frozen=True)
+class TankProBackup:
+    """Every stored preset, read twice with equal results."""
+
+    identity: DeviceIdentity
+    created_at: datetime
+    presets: tuple[bytes, ...]
+    current: bytes
+    """The current preset buffer (may hold unsaved edits)."""
+    global_block: bytes
+
+    def to_document(self) -> dict[str, Any]:
+        """The backup file document. Its ``kind`` is not the Tank-G's, so no Tank-G restore
+        accepts it."""
+        from openvave import __version__
+
+        return {
+            "kind": KIND,
+            "format_version": FORMAT_VERSION,
+            "created_at": self.created_at.isoformat(),
+            "tool": f"openvave {__version__}",
+            "identity": identity_json(self.identity),
+            "layout": {
+                "type": 4,
+                "address": "0x00000000",
+                "preset_size": PRESET_SIZE,
+                "preset_count": PRESET_COUNT,
+            },
+            "global": hex_bytes(self.global_block),
+            "current": {"name": preset_name(self.current), "raw": hex_bytes(self.current)},
+            "presets": [
+                {"index": i, "name": preset_name(data), "raw": hex_bytes(data)}
+                for i, data in enumerate(self.presets)
+            ],
+        }
+
+
+class _Link(TankG):
+    """The Tank-G session's request plumbing, for a TANK PRO and for queries and reads only."""
+
+    def _check_model(self, identity: DeviceIdentity) -> None:
+        if identity.name != TANK_PRO_NAME:
+            raise HandshakeError(f"this pedal is a {identity.name}, not a {TANK_PRO_NAME}")
+
+    async def _request(self, frame: bytes) -> bytes:
+        if decode_frame(frame).command not in (QUERY, READ):
+            raise UnsafeCommandError("writes to a TANK PRO are blocked; frame not sent")
+        return await super()._request(frame)
+
+
+class TankPro:
+    """``async with TankPro.connect_usb() as pedal``: identify, read and back up. No writes."""
+
+    def __init__(self, link: _Link) -> None:
+        self._link = link
+
+    @classmethod
+    def over(cls, transport: Transport, *, timeout: float = DEFAULT_TIMEOUT) -> TankPro:
+        """A session over an already-built transport."""
+
+        async def source() -> tuple[Transport, DeviceInfo | None]:
+            return transport, None
+
+        return cls(_Link(source, timeout=timeout))
+
+    @classmethod
+    def connect_usb(cls, *, timeout: float = DEFAULT_TIMEOUT) -> TankPro:
+        """A session with the only TANK PRO on USB (Linux, ALSA)."""
+
+        async def source() -> tuple[Transport, DeviceInfo | None]:
+            from openvave.transport import usb
+
+            path = usb.find_tank_pro()
+            return usb.AlsaMidiTransport(path), DeviceInfo(str(path), f"{TANK_PRO_NAME} USB")
+
+        return cls(_Link(source, timeout=timeout))
+
+    async def __aenter__(self) -> TankPro:
+        await self._link.open()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        await self._link.close()
+
+    @property
+    def identity(self) -> DeviceIdentity:
+        return self._link.identity
+
+    @property
+    def device(self) -> DeviceInfo | None:
+        return self._link.device
+
+    async def _read(self, target: ReadTarget) -> bytes:
+        return parse_raw_reply(target, await self._link._request(build_raw_read(target)))
+
+    async def global_block(self) -> bytes:
+        """The 4-byte global block (meaning unknown)."""
+        return await self._read(GLOBAL)
+
+    async def current_preset(self) -> bytes:
+        """The 388 bytes of the current preset buffer."""
+        return await self._read(CURRENT_PRESET)
+
+    async def backup(self) -> TankProBackup:
+        """Read all 120 stored presets twice; :class:`ProtocolError` (``backup_mismatch``) if
+        the two passes differ (a preset was saved meanwhile)."""
+        global_block = await self.global_block()
+        current = await self.current_preset()
+        first, second = [
+            tuple([await self._read(stored_preset(i)) for i in range(PRESET_COUNT)])
+            for _ in range(2)
+        ]
+        differing = [str(i) for i in range(PRESET_COUNT) if first[i] != second[i]]
+        if differing:
+            raise ProtocolError(
+                "backup_mismatch",
+                ", ".join(differing),
+                f"the two reads differ at preset index {', '.join(differing)}",
+            )
+        return TankProBackup(self.identity, datetime.now(UTC), first, current, global_block)

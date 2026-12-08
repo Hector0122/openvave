@@ -1,0 +1,228 @@
+"""TANK PRO: USB SysEx packing, model detection, read-only session and CLI against a simulated
+rawmidi device (a socket pair answering from the committed capture)."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import sys
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from openvave import cli
+from openvave.backup import restore_problems
+from openvave.errors import (
+    HandshakeError,
+    NoDeviceFoundError,
+    OpenvaveError,
+    ProtocolError,
+    UnsafeCommandError,
+)
+from openvave.protocol import WriteTarget, build_query, build_write, decode_frame, parse_identity
+from openvave.session import TankG
+from openvave.tank_pro import PRESET_COUNT, PRESET_SIZE, TankPro, preset_name, stored_preset
+from openvave.transport import usb
+from openvave.transport.fake import FakeTransport
+from tests.support.captures import CAPTURES_DIR, FW96_CONNECT, QUERY, load_capture
+
+CAP = load_capture(CAPTURES_DIR / "tankpro-fw40" / "20261208-usb-reads.jsonl")
+NAK = bytes.fromhex("00 59 00 01 00 00 01 fe")
+BLANK = CAP.rx("stored preset 119 t4 0x0000B45C x388")[14:-1]
+GLOBAL = CAP.rx("global t4 0x20000000 x4")[14:-1]
+SELECT = build_write(WriteTarget.preset_select(3), b"\x01")
+posix = pytest.mark.skipif(sys.platform == "win32", reason="ALSA transport: POSIX file descriptors")
+
+
+def _named(name: bytes) -> bytes:
+    return name.ljust(20, b"\0") + BLANK[20:]
+
+
+class Pedal:
+    """The pedal's end of the simulated device."""
+
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self.commands: list[int] = []
+        self.identity = CAP.rx(QUERY)
+        self.changes_while_read = False
+        self.stored = b"".join(_named(b"P%d" % i) for i in range(PRESET_COUNT))
+
+    def reply(self, frame: bytes) -> bytes:
+        self.commands.append(frame[2])
+        if frame[2] == 0x11:
+            return self.identity
+        body = frame[6:-1]
+        address, length = int.from_bytes(body[1:5], "little"), int.from_bytes(body[5:8], "little")
+        data = {0x20000000: GLOBAL, 0x10000000: _named(b"EDITED")}.get(address)
+        if data is None:
+            data = self.stored[address : address + length]
+            if self.changes_while_read and address == 7 * PRESET_SIZE:
+                self.stored = self.stored.replace(b"P7\0", b"Q7\0")
+        if frame[2] != 0x23 or body[0] != 4 or len(data) != length:
+            return NAK
+        out = body + data
+        return b"\0\x59\x23" + len(out).to_bytes(3, "little") + out + bytes([~sum(out) & 0xFF])
+
+    def serve(self) -> None:
+        buffer = b""
+        while chunk := self.sock.recv(4096):
+            buffer += chunk
+            while b"\xf7" in buffer:
+                message, buffer = buffer.split(b"\xf7", 1)
+                answer = usb.pack_sysex(self.reply(usb.unpack_sysex(message[1:])))
+                # a footswitch message before, and a clock byte inside, the reply
+                self.sock.sendall(b"\xb0\x1a\x7f" + answer[:9] + b"\xf8" + answer[9:])
+
+
+@pytest.fixture
+def pedal(monkeypatch: pytest.MonkeyPatch) -> Iterator[Pedal]:
+    ours, theirs = socket.socketpair()
+    ours.setblocking(False)
+    simulated = Pedal(theirs)
+    thread = threading.Thread(target=simulated.serve, daemon=True)
+    thread.start()
+    monkeypatch.setattr(usb, "find_tank_pro", lambda: Path("/dev/snd/midiC9D0"))
+    monkeypatch.setattr(usb, "_open_device", lambda path: os.dup(ours.fileno()))
+    yield simulated
+    ours.close()
+    theirs.shutdown(socket.SHUT_RDWR)
+    thread.join(5)
+    theirs.close()
+
+
+# -- codec, identity, detection ---------------------------------------------------------------
+
+
+def test_sysex_round_trips_every_captured_message() -> None:
+    seen = 0
+    for record in CAP.records:
+        if "sysex" in record:
+            frame, message = bytes.fromhex(record["hex"]), bytes.fromhex(record["sysex"])
+            assert usb.pack_sysex(frame) == message
+            assert usb.unpack_sysex(message[1:-1]) == frame
+            seen += 1
+    assert seen == 9
+
+
+def test_identity() -> None:
+    raw = decode_frame(CAP.rx(QUERY)).body
+    identity = parse_identity(raw)
+    assert (identity.name, identity.firmware, identity.firmware_untested) == ("TANK PRO", 40, False)
+    # each model has its own tested firmware: 96 is the Tank-G's
+    assert parse_identity(raw.replace(b"040", b"096")).firmware_untested is True
+
+
+def _card(proc: Path, dev: Path, number: int, usbid: str) -> None:
+    (proc / f"card{number}").mkdir(parents=True)
+    (proc / f"card{number}" / "usbid").write_text(usbid + "\n")
+    dev.mkdir(exist_ok=True)
+    (dev / f"midiC{number}D0").touch()
+
+
+def test_find_tank_pro_by_usb_id(tmp_path: Path) -> None:
+    proc, dev = tmp_path / "asound", tmp_path / "snd"
+    _card(proc, dev, 1, "4c4a:c755")  # a Tank-G
+    with pytest.raises(NoDeviceFoundError):
+        usb.find_tank_pro(proc, dev)
+    _card(proc, dev, 2, "3654:7756")
+    assert usb.find_tank_pro(proc, dev) == dev / "midiC2D0"
+    _card(proc, dev, 3, "3654:7756")
+    with pytest.raises(OpenvaveError, match="2 TANK PRO"):
+        usb.find_tank_pro(proc, dev)
+
+
+def test_stored_preset_targets_and_name() -> None:
+    assert stored_preset(119).address == 119 * 388
+    for index in (-1, 120):
+        with pytest.raises(ValueError):
+            stored_preset(index)
+    assert preset_name(BLANK) == "USER PRESET 120"
+
+
+# -- writes are blocked -------------------------------------------------------------------------
+
+
+async def test_tank_g_session_refuses_a_tank_pro() -> None:
+    fake = FakeTransport({"query": (build_query(), CAP.rx(QUERY))})
+    with pytest.raises(HandshakeError, match="TANK PRO"):
+        async with TankG.over(fake):
+            pass
+    assert fake.sent == [build_query()]
+
+
+async def test_tank_pro_session_refuses_a_tank_g_and_every_write() -> None:
+    tank_g = FakeTransport({"query": (build_query(), load_capture(FW96_CONNECT).rx(QUERY))})
+    with pytest.raises(HandshakeError, match="TANK-Gv2"):
+        async with TankPro.over(tank_g):
+            pass
+    fake = FakeTransport({"query": (build_query(), CAP.rx(QUERY))})
+    async with TankPro.over(fake) as pro:
+        with pytest.raises(UnsafeCommandError):
+            await pro._link._request(SELECT)
+    assert fake.sent == [build_query()]
+
+
+@posix
+async def test_usb_transport_never_sends_a_write(pedal: Pedal) -> None:
+    transport = usb.AlsaMidiTransport(Path("x"))
+    await transport.open()
+    try:
+        with pytest.raises(UnsafeCommandError):
+            await transport.write(SELECT)
+    finally:
+        await transport.close()
+    assert pedal.commands == []
+
+
+# -- session and CLI over the simulated device ------------------------------------------------
+
+
+@posix
+async def test_unplugged_pedal_fails_the_request(pedal: Pedal) -> None:
+    async with TankPro.connect_usb() as pro:
+        assert await pro.global_block() == GLOBAL
+        pedal.sock.shutdown(socket.SHUT_RDWR)
+        with pytest.raises(OpenvaveError, match="disconnected|write failed"):
+            await pro.global_block()
+
+
+@posix
+def test_cli_info_and_dump(pedal: Pedal, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["info", "--usb"]) == 0
+    out = capsys.readouterr().out
+    assert "TANK PRO  (firmware 40)" in out and "EDITED  (388 bytes)" in out
+    assert cli.main(["preset", "dump", "--usb", "--json"]) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["command"] == "preset dump"
+    assert bytes.fromhex(document["preset"]["raw"]) == _named(b"EDITED")
+    assert set(pedal.commands) == {0x11, 0x23}
+
+
+@posix
+def test_cli_backup_holds_every_preset(pedal: Pedal, tmp_path: Path) -> None:
+    path = tmp_path / "backup.json"
+    assert cli.main(["preset", "backup", "--usb", "--output", str(path)]) == 0
+    document = json.loads(path.read_text())
+    assert b"".join(bytes.fromhex(p["raw"]) for p in document["presets"]) == pedal.stored
+    assert [p["name"] for p in document["presets"]] == [f"P{i}" for i in range(120)]
+    assert set(pedal.commands) == {0x11, 0x23}
+    assert restore_problems(document)  # never accepted by a Tank-G restore
+
+
+@posix
+async def test_backup_detects_a_change_between_passes(pedal: Pedal) -> None:
+    pedal.changes_while_read = True
+    async with TankPro.connect_usb() as pro:
+        with pytest.raises(ProtocolError, match="preset index 7$"):
+            await pro.backup()
+
+
+def test_cli_usb_is_only_for_reads(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["info", "--usb", "--device", "x"]) == 2
+    assert cli.main(["preset", "select", "1A", "--usb"]) == 2
+    assert cli.main(["set", "gain", "5", "--usb"]) == 2
+    capsys.readouterr()
