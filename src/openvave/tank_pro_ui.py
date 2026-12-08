@@ -145,6 +145,8 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
         model = int(change["model"])
         await pedal.load_nam(model, change["buffer"])
         await pedal.set_model("AMP", model)
+    elif kind == "chain":
+        await pedal.set_chain([str(name) for name in change["order"]])
     elif kind == "volume":
         await pedal.set_volume(int(change["value"]))
     else:

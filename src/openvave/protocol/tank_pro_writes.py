@@ -3,6 +3,7 @@
 Edit buffer, all type 4 at ``0x10000000 + offset`` (one control of the current, unsaved preset):
 
 - ``20``: preset volume, 2 bytes, 0–100
+- ``34``: chain order, 10 bytes, each block index 0–9 exactly once (M-EFCS's reorder, captured)
 - ``44 + i``: switch of block ``i``, 1 byte, 0 or 1
 - ``54 + i``: model of block ``i``, 1 byte, below the block's model count in the manual (the
   pedal then resets the block's values to the model's defaults)
@@ -28,7 +29,7 @@ And loading a NAM model into an AMP model (persistent), as M-EFCS's "A2 Lite" im
 ``0xA0000000`` = ``01``; the buffer again; then the store, type 5 at ``0xF0000000 + model``
 = ``00``.
 
-Nothing here can write the global block, part of a stored preset or the chain order.
+Nothing here can write the global block or part of a stored preset.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from openvave.tank_pro_models import BLOCKS, model_names
 
 EDIT_BUFFER = 0x10000000
 VOLUME = 20
+ORDER = 34
 SWITCHES = range(44, 54)
 MODELS = range(54, 64)
 VALUES = range(64, 304, 2)
@@ -50,6 +52,9 @@ def edit_write_problem(offset: int, data: bytes) -> str | None:
     """Why writing ``data`` at edit-buffer ``offset`` is refused, or ``None`` if allowed."""
     if offset == VOLUME and len(data) == 2:
         return None if 0 <= int.from_bytes(data, "little") <= 100 else "volume must be 0–100"
+    if offset == ORDER and len(data) == len(BLOCKS):
+        ok = sorted(data) == list(range(len(BLOCKS)))
+        return None if ok else "the chain order lists each block 0–9 exactly once"
     if offset in SWITCHES and len(data) == 1:
         return None if data[0] in (0, 1) else "a switch is 0 or 1"
     if offset in MODELS and len(data) == 1:

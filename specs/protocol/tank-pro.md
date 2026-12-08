@@ -247,7 +247,9 @@ When it connects, M-EFCS reads these (all answered; data seen after the two IR u
 
 It then polls the global block and `0x70600000` once a second.
 
-## Chain order write (observed, not yet used by openvave)
+## Chain order write (observed, 2026-12-08; used by `openvave ui`)
 
 M-EFCS reorders the chain with one edit-buffer write of the 10 order bytes: type 4 at
-`0x10000022` (offset 34) × 10, e.g. `00 01 03 04 05 06 07 02 08 09`.
+`0x10000022` (offset 34) × 10, e.g. `00 01 03 04 05 06 07 02 08 09`, then
+`00 01 04 05 06 07 02 03 08 09` in a second move (BLE capture of the NAM session); each got the ACK.
+openvave allows any order that lists the 10 block indices once.

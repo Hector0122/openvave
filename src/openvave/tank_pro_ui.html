@@ -43,6 +43,10 @@
   .tile { position:relative; flex:1 1 84px; min-width:0; padding:10px 8px 8px; border-radius:10px; border:1px solid var(--line); background:var(--panel); text-align:left; }
   .tile + .tile::before { content:""; position:absolute; left:-7px; top:50%; width:6px; height:2px; background:var(--line); }
   .tile.sel { border-color:var(--accent); background:var(--panel2); }
+  .tile.dragging { opacity:.4; }
+  .tile.drop { border-color:var(--accent2); border-style:dashed; }
+  .tile[draggable=true] { cursor:grab; }
+  .btn.move { padding:6px 10px; }
   .tile .led { position:absolute; top:8px; right:8px; width:14px; height:14px; border-radius:50%; border:1px solid var(--line); background:#24262c; padding:0; }
   .tile.on .led { background:var(--accent); border-color:var(--accent2); box-shadow:0 0 10px var(--accent); }
   .tile .b { font-weight:800; font-size:14px; letter-spacing:.04em; }
@@ -261,8 +265,25 @@ function tile(b) {
   el.querySelector(".m").textContent = modelName(b);
   el.querySelector(".led").onclick = e => { e.stopPropagation(); change({ kind:"switch", block:b.block, on:!b.on }); };
   el.onclick = () => { selected = b.block; render(); };
+  // drag a block onto another to put it in that place of the chain
+  el.draggable = true;
+  el.ondragstart = e => { interacting = true; e.dataTransfer.setData("text/plain", b.block); el.classList.add("dragging"); };
+  el.ondragend = () => { interacting = false; el.classList.remove("dragging"); };
+  el.ondragover = e => { e.preventDefault(); el.classList.add("drop"); };
+  el.ondragleave = () => el.classList.remove("drop");
+  el.ondrop = e => {
+    e.preventDefault(); interacting = false;
+    const moved = e.dataTransfer.getData("text/plain");
+    if (moved && moved !== b.block) moveBlock(moved, state.chain.indexOf(b.block));
+  };
   el.tabIndex = 0; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.onclick(); } };
   return el;
+}
+
+function moveBlock(block, to) {
+  const order = state.chain.filter(n => n !== block);
+  order.splice(Math.max(0, Math.min(order.length, to)), 0, block);
+  if (order.join() !== state.chain.join()) change({ kind:"chain", order });
 }
 
 function editor(b) {
@@ -278,7 +299,14 @@ function editor(b) {
   sel.value = b.model;
   sel.onfocus = () => interacting = true; sel.onblur = () => interacting = false;
   sel.onchange = () => { interacting = false; change({ kind:"model", block:b.block, model:+sel.value }); };
-  head.append(h, sub, sw, sel);
+  const at = state.chain.indexOf(b.block), name = BLOCK_NAMES[b.block];
+  const left = document.createElement("button"), right = document.createElement("button");
+  left.className = right.className = "btn move";
+  left.textContent = "◀"; right.textContent = "▶";
+  for (const [bt, where] of [[left, "antes"], [right, "después"]]) { bt.title = `Mover ${name} ${where} en la cadena`; bt.setAttribute("aria-label", bt.title); }
+  left.disabled = at === 0; right.disabled = at === state.chain.length - 1;
+  left.onclick = () => moveBlock(b.block, at - 1); right.onclick = () => moveBlock(b.block, at + 1);
+  head.append(h, sub, sw, sel, left, right);
   const grid = document.createElement("div"); grid.className = "knobs";
   const values = Object.fromEntries(b.params.map(p => [p.name, p.value]));
   for (const p of b.params) {

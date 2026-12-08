@@ -70,6 +70,19 @@ def test_model_writes_stay_within_the_manual_lists() -> None:
     )
 
 
+def test_chain_order_is_one_write_of_all_ten_blocks() -> None:
+    # captured from M-EFCS (BLE, 2026-12-08): FX2 moved after MOD, ACKed by the pedal
+    order = bytes([0, 1, 3, 4, 5, 6, 7, 2, 8, 9])
+    frame = build_edit_write(34, order)
+    assert frame[6:-1].hex(" ") == "04 22 00 00 10 0a 00 00 00 01 03 04 05 06 07 02 08 09"
+    assert is_allowed_write(frame)
+    assert edit_write_problem(34, bytes(range(10))) is None
+    for bad in (bytes([0] * 10), bytes([1, 0, 2, 3, 4, 5, 6, 7, 8, 10]), bytes(range(9))):
+        assert edit_write_problem(34, bad)
+        with pytest.raises(UnsafeCommandError):
+            build_edit_write(34, bad)
+
+
 def test_preset_select_frame_and_range() -> None:
     # accepted by the pedal on fw 40: loaded 30C
     assert build_select(118).hex(" ") == "00 59 22 09 00 00 04 76 00 00 e0 01 00 00 01 a3"

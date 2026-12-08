@@ -337,7 +337,8 @@ comes back to the app (NAM files that are not A2 are shown but cannot be picked)
 creator and license in `<backup dir>/tone3000-loaded.jsonl`. It needs your TONE3000 publishable
 key (Settings → API) in `~/.config/openvave/tone3000.json` as `{"client_id": "t3k_pub_…"}`, with
 `http://127.0.0.1:8765/tone3000/callback` among the key's allowed redirect URIs. The secret key is
-never used. Chain order is not offered. Each
+never used. The chain order changes by dragging a block onto another, or with ◀ ▶ in the block's
+editor (an edit-buffer write: saved with the preset). Each
 request opens and closes its own USB session. Only the page itself may post changes (JSON body and
 `127.0.0.1`/`localhost` Host required).
 

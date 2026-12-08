@@ -30,6 +30,7 @@ from openvave.protocol.frame import QUERY, READ, decode_frame
 from openvave.protocol.identity import TANK_PRO_NAME
 from openvave.protocol.tank_pro_writes import (
     IR_SAMPLES,
+    ORDER,
     VALUES,
     VOLUME,
     build_commit,
@@ -275,6 +276,13 @@ class TankPro:
         """Choose the model of a block in the current preset (not saved). The pedal resets that
         block's values to the model's defaults, as when the model is changed by hand."""
         await self._write(MODEL_OFFSET + BLOCKS.index(block), bytes([model]))
+
+    async def set_chain(self, order: Sequence[str]) -> None:
+        """Put the current preset's blocks in this signal-chain order (all 10 names; not saved)."""
+        if sorted(order) != sorted(BLOCKS):
+            raise ValueError(f"the chain lists each of {', '.join(BLOCKS)} once")
+        assert ORDER == ORDER_OFFSET
+        await self._write(ORDER, bytes(BLOCKS.index(name) for name in order))
 
     async def load_preset(self, index: int) -> None:
         """Load stored preset ``index`` (0–119); unsaved edits of the current one are lost."""

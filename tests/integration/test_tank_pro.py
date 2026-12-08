@@ -251,7 +251,10 @@ async def test_controls_change_only_their_bytes_of_the_current_preset(pedal: Ped
         await pro.set_value("EQ", 2, -6)
         await pro.set_volume(23)
         await pro.set_model("REV", 1)
+        await pro.set_chain(["WAH", "FX1", "DS", "AMP", "CAB", "EQ", "MOD", "FX2", "DLY", "REV"])
         after = await pro.current_preset()
+        with pytest.raises(ValueError):
+            await pro.set_chain(["WAH"] * 10)
         with pytest.raises(UnsafeCommandError):
             await pro.set_model("REV", 18)
         with pytest.raises(UnsafeCommandError):
@@ -260,8 +263,8 @@ async def test_controls_change_only_their_bytes_of_the_current_preset(pedal: Ped
             await pro.set_value("AMP", 12, 1)
     assert after == bytes(pedal.current)
     changed = [i for i in range(PRESET_SIZE) if before[i] != after[i]]
-    assert set(changed) <= {44, 160, 161, 212, 213, 20, 21, 63}
-    assert after[63] == 1
+    assert set(changed) <= {44, 160, 161, 212, 213, 20, 21, 63, *range(36, 42)}
+    assert after[63] == 1 and after[34:44] == bytes([0, 1, 3, 4, 5, 6, 7, 2, 8, 9])
     assert after[44] == 1 and after[160:162] == b"\x1e\x00" and after[20] == 23
     assert int.from_bytes(after[212:214], "little", signed=True) == -6
     assert pedal.stored == b"".join(_named(b"P%d" % i) for i in range(PRESET_COUNT))
@@ -337,8 +340,15 @@ def test_ui_api_changes_the_pedal_and_shows_it(pedal: Pedal) -> None:
         with urllib.request.urlopen(base + "/api/models", timeout=5) as reply:
             models = json.loads(reply.read())
         assert len(models["AMP"]) == 90 and models["REV"][1] == "Hall"
+        order = ["WAH", "FX1", "FX2", "AMP", "DS", "CAB", "EQ", "MOD", "DLY", "REV"]
+        shown = post({"kind": "chain", "order": order})  # DS dragged after AMP
+        assert shown["chain"] == order and pedal.current[34:44] == bytes(
+            [0, 1, 2, 4, 3, 5, 6, 7, 8, 9]
+        )
         before = bytes(pedal.current)
         for bad in (
+            {"kind": "chain", "order": order[:9]},
+            {"kind": "chain", "order": [*order[:9], "WAH"]},
             {"kind": "volume", "value": 500},
             {"kind": "value", "block": "X"},
             {"kind": "model", "block": "REV", "model": 40},
