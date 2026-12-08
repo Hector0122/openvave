@@ -137,6 +137,8 @@
   .backups .row { display:flex; gap:12px; align-items:center; padding:6px 0; border-top:1px solid var(--line); }
   .backups .row .when { color:var(--dim); font-size:12px; min-width:130px; }
   .backups .row .who { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .backups .row select { max-width:220px; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); }
+  #importbtn { cursor:pointer; position:relative; }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line); padding:10px 16px; border-radius:10px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
   .toast.show { opacity:1; }
   .toast.act { pointer-events:auto; }
@@ -187,9 +189,12 @@
     <input id="filter" type="search" placeholder="Buscar por nombre, amplificador o gabinete…" aria-label="Buscar presets">
     <button id="reload" class="btn">Volver a leer</button>
     <button id="showbackups" class="btn" aria-expanded="false">Respaldos</button>
+    <button id="export" class="btn">Exportar todos</button>
+    <label class="btn" id="importbtn">Importar…<input id="importfile" type="file" accept=".json,application/json" class="sr" aria-label="Archivo de presets para importar"></label>
     <span id="lstatus" class="conn"></span>
   </div>
   <div id="backups" class="backups" hidden></div>
+  <div id="imports" class="backups" hidden></div>
   <div id="org" class="orgbar" hidden aria-live="polite"></div>
   <p class="hint" style="margin:0 0 12px">Toca un preset para cargarlo. <b>Arrastra</b> uno sobre otro para intercambiarlos; con <b>Ctrl</b> al soltar lo copias encima. Si te equivocas, toca <b>Deshacer</b> en el aviso. Con <b>⇄</b> copias un preset en otro lugar.</p>
   <div id="grid" class="grid"></div>
@@ -657,6 +662,72 @@ $("showbackups").onclick = () => {
   const open = $("backups").hidden; $("backups").hidden = !open; $("showbackups").setAttribute("aria-expanded", open);
   if (open) showBackups();
 };
+// ---------- export / import ----------
+$("export").onclick = async () => {
+  const btn = $("export"); btn.disabled = true; btn.textContent = "Leyendo los 120 presets… (unos 12 s)";
+  busy = true;
+  try {
+    const doc = await api("/api/export");
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 1)], { type:"application/json" }));
+    a.download = `tankpro-presets-${stamp}.json`; a.click(); URL.revokeObjectURL(a.href);
+    toast("Listo: se descargó el archivo con tus 120 presets.");
+  } catch (e) { toast("No se pudo exportar: " + e.message, true); }
+  finally { busy = false; btn.disabled = false; btn.textContent = "Exportar todos"; }
+};
+$("importfile").onchange = async () => {
+  const f = $("importfile").files[0]; $("importfile").value = "";
+  if (!f) return;
+  let doc;
+  try { doc = JSON.parse(await f.text()); } catch { toast("Ese archivo no es de presets (no es JSON)", true); return; }
+  const found = Array.isArray(doc.presets) ? doc.presets : doc.raw ? [doc] : [];
+  const rows = found.filter(p => typeof p.raw === "string" && p.raw.replace(/\s/g, "").length === 776);
+  if (!rows.length) { toast("No encontré presets de TANK PRO en ese archivo", true); return; }
+  showImports(f.name, rows);
+};
+function showImports(file, rows) {
+  const box = $("imports"); box.hidden = false; box.replaceChildren();
+  const h = document.createElement("h3"); h.textContent = `Importar de ${file}`;
+  const close = document.createElement("button"); close.className = "btn"; close.textContent = "Cerrar"; close.onclick = () => { box.hidden = true; };
+  const p = document.createElement("p"); p.className = "hint"; p.style.margin = "0 0 6px";
+  p.textContent = "Elige a qué lugar va cada preset. Lo que había ahí se guarda en Respaldos antes de reemplazarlo.";
+  box.append(h, p);
+  for (const r of rows) {
+    const row = document.createElement("div"); row.className = "row";
+    const who = document.createElement("span"); who.className = "who";
+    who.textContent = (Number.isInteger(r.index) ? `${slotOf(r.index)} · ` : "") + (r.name || "(sin nombre)");
+    const to = document.createElement("select"); to.className = "model"; to.setAttribute("aria-label", `Lugar para ${r.name}`);
+    for (let i = 0; i < 120; i++) to.add(new Option(`${slotOf(i)}${presets[i] ? " · " + presets[i].name : ""}`, i));
+    to.value = Number.isInteger(r.index) && r.index < 120 ? r.index : (state ? state.index : 0);
+    const bt = document.createElement("button"); bt.className = "btn";
+    const label = () => `Importar en ${slotOf(+to.value)}`; bt.textContent = label();
+    to.onchange = () => { bt.classList.remove("armed"); bt.textContent = label(); };
+    bt.onclick = async () => {
+      if (!bt.classList.contains("armed")) {
+        bt.classList.add("armed"); bt.textContent = `¿Reemplazar ${slotOf(+to.value)}? Sí`;
+        bt.timer = setTimeout(() => { bt.classList.remove("armed"); bt.textContent = label(); }, 5000); return;
+      }
+      clearTimeout(bt.timer); bt.classList.remove("armed"); bt.disabled = true; bt.textContent = "Importando…";
+      await refresh({ kind:"import", to:+to.value, raw:r.raw });
+      bt.disabled = false; bt.textContent = label();
+      if (!$("dot").classList.contains("ok")) return;
+      const i = +to.value, was = presets[i] ? presets[i].name : "";
+      const undo = { label:"Deshacer", run:async () => {
+        const kept = (await api("/api/backups")).find(k => k.index === i);  // the copy saved just before importing
+        if (!kept) { toast("No encontré el respaldo para deshacer", true); return; }
+        await refresh({ kind:"restore", file:kept.file });
+        if ($("dot").classList.contains("ok")) { toast(`Deshecho: ${slotOf(i)} regresó a «${was}».`); loadPresets(); }
+      } };
+      toast(`«${r.name}» importado en ${slotOf(i)}.`, false, undo);
+      await loadPresets(); if (!$("backups").hidden) showBackups();
+    };
+    row.append(who, to, bt); box.append(row);
+  }
+  box.append(close);
+}
+const slotOf = i => `${Math.floor(i / 4) + 1}${"ABCD"[i % 4]}`;
+
 async function showBackups() {
   const box = $("backups"); box.innerHTML = "<h3>Respaldos</h3><p class='hint' style='margin:0 0 6px'>Lo que había en cada lugar antes de guardar, copiar, intercambiar o regresar. Regresarlo también deja respaldo de lo actual.</p>";
   let rows;

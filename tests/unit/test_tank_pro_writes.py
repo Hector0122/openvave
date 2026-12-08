@@ -95,7 +95,8 @@ def test_preset_select_frame_and_range() -> None:
     assert not is_edit_write(build_select(5))
 
 
-PRESET = b"TEST".ljust(20, b"\0") + bytes(344) + b"NGD4" + bytes(20)
+# a name, block switches off, the chain in its default order (offset 34), the NGD4 marker
+PRESET = b"TEST".ljust(20, b"\0") + bytes(14) + bytes(range(10)) + bytes(320) + b"NGD4" + bytes(20)
 
 
 def test_store_and_commit_frames() -> None:
@@ -117,6 +118,9 @@ def test_store_and_commit_frames() -> None:
         (0, b"\xe9" + PRESET[1:], "name"),
         (0, b"A\0B" + PRESET[3:], "name"),
         (0, PRESET[:364] + b"XXXX" + PRESET[368:], "NGD4"),
+        (0, PRESET[:34] + bytes(10) + PRESET[44:], "chain order"),
+        (0, PRESET[:34] + bytes([1, 0, *range(2, 9), 10]) + PRESET[44:], "chain order"),
+        (0, PRESET[:44] + b"\x02" + PRESET[45:], "switch"),
     ],
 )
 def test_store_refuses_what_is_not_a_preset(index: int, data: bytes, problem: str) -> None:

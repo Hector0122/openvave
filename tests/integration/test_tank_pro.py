@@ -344,6 +344,35 @@ def test_ui_copies_swaps_and_restores_stored_presets_with_backups(
     assert (pedal.commits, pedal.stored) == (commits, stored)
 
 
+def test_ui_exports_all_presets_and_imports_one_into_any_slot(
+    pedal: Pedal, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openvave import tank_pro_ui
+
+    monkeypatch.setenv("OPENVAVE_BACKUP_DIR", str(tmp_path))
+    doc = tank_pro_ui.export_json(TankPro.connect_usb)
+    assert doc["kind"] == "openvave.tank-pro-backup" and len(doc["presets"]) == PRESET_COUNT
+    row = doc["presets"][7]
+    assert (row["index"], row["name"]) == (7, "P7")
+    assert pedal.commits == 0  # exporting only reads
+    # the file's preset 7 goes into 30D; 30D is backed up first
+    raw = bytes.fromhex(row["raw"].replace(" ", ""))
+    tank_pro_ui.handle(TankPro.connect_usb, {"kind": "import", "to": 119, "raw": row["raw"]})
+    assert pedal.stored[119 * PRESET_SIZE : 120 * PRESET_SIZE] == raw and pedal.commits == 1
+    assert [(r["slot"], r["name"]) for r in tank_pro_ui.backups_json()] == [("30D", "P119")]
+    commits, stored = pedal.commits, pedal.stored
+    bad_switch = raw[:44] + b"\x07" + raw[45:]
+    for bad in (
+        {"kind": "import", "to": 120, "raw": row["raw"]},
+        {"kind": "import", "to": 3, "raw": (raw[:364] + b"XXXX" + raw[368:]).hex()},
+        {"kind": "import", "to": 3, "raw": bad_switch.hex()},
+        {"kind": "import", "to": 3, "raw": raw[:-1].hex()},
+    ):
+        with pytest.raises((ValueError, UnsafeCommandError)):
+            tank_pro_ui.handle(TankPro.connect_usb, bad)
+    assert (pedal.commits, pedal.stored) == (commits, stored)
+
+
 @posix
 def test_ui_api_changes_the_pedal_and_shows_it(pedal: Pedal) -> None:
     import urllib.error
@@ -371,6 +400,10 @@ def test_ui_api_changes_the_pedal_and_shows_it(pedal: Pedal) -> None:
         assert len(rows) == PRESET_COUNT and set(pedal.commands) == {0x11, 0x23}  # reads only
         assert (rows[0]["slot"], rows[0]["name"]) == ("1A", "P0")
         assert set(rows[0]["uses"]) == {"DS", "AMP", "CAB"}  # models, to mark free IR/NAM slots
+        with urllib.request.urlopen(base + "/api/export", timeout=30) as reply:
+            exported = json.loads(reply.read())
+        assert exported["kind"] == "openvave.tank-pro-backup"
+        assert len(exported["presets"]) == PRESET_COUNT
         assert (rows[119]["slot"], rows[119]["name"]) == ("30D", "P119")
         assert post({"kind": "load", "index": 118})["name"] == "P118"
         assert bytes(pedal.current) == _named(b"P118")

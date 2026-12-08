@@ -326,7 +326,11 @@ preset (signal chain, block switches, models, values as knobs, volume, BPM) and 
 are lost when another preset is loaded. "Mis presets" lists the 120 stored presets and loads one
 with a click; dragging a preset onto another swaps them (with Ctrl, copies it over), **⇄**
 copies a preset to another slot, and the notice offers "Deshacer", and "Respaldos" puts
-back what a slot held before any save, copy, swap or restore (each one is backed up first). "Guardar en {slot}" (two clicks) renames and stores the current preset in its slot,
+back what a slot held before any save, copy, swap, import or restore (each one is backed up
+first). "Exportar todos" downloads the 120 presets as one file (the `preset backup` format);
+"Importar…" opens such a file (or a slot backup) and stores the presets you pick in the slots you
+choose (two clicks each, checked like any stored preset: name, NGD4, switches 0/1, the chain
+listing each block once). "Guardar en {slot}" (two clicks) renames and stores the current preset in its slot,
 after copying the old one to `<backup dir>/tankpro-slots/`. In the CAB block, "Cargar IR" stores
 a mono PCM WAV (16/24/32-bit; other rates than 44.1 kHz are converted keeping the IR's level;
 cut to 2048 samples) as the CAB model chosen (it replaces

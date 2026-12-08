@@ -148,7 +148,7 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
         model = int(change["model"])
         await pedal.load_nam(model, change["buffer"])
         await pedal.set_model("AMP", model)
-    elif kind in ("copy", "swap", "restore"):
+    elif kind in ("copy", "swap", "restore", "import"):
         await _organize(pedal, change)
     elif kind == "chain":
         await pedal.set_chain([str(name) for name in change["order"]])
@@ -165,6 +165,11 @@ async def _organize(pedal: TankPro, change: dict[str, Any]) -> None:
     if kind == "restore":
         old = _backup(str(change["file"]))
         writes = {int(old["index"]): bytes.fromhex(old["raw"])}
+    elif kind == "import":  # a preset from an exported file, into slot "to"
+        to = int(change["to"])
+        if not 0 <= to < PRESET_COUNT:
+            raise ValueError(f"preset index must be 0–{PRESET_COUNT - 1}")
+        writes = {to: bytes.fromhex(str(change["raw"]))}
     else:
         a, b = int(change["from"]), int(change["to"])
         if a == b:
@@ -180,6 +185,16 @@ async def _organize(pedal: TankPro, change: dict[str, Any]) -> None:
     current = (await pedal.global_block())[1]
     if current in writes:
         await pedal.load_preset(current)
+
+
+def export_json(connect: Connect) -> dict[str, Any]:
+    """All 120 presets in the backup file format (``openvave backup``'s), read twice."""
+
+    async def run() -> dict[str, Any]:
+        async with connect() as pedal:
+            return (await pedal.backup()).to_document()
+
+    return asyncio.run(run())
 
 
 def _slots_folder() -> Path:
@@ -358,6 +373,8 @@ def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
                 self._answer(lambda: models_json(connect))
             elif self.path == "/api/update":
                 self._answer(update_status)
+            elif self.path == "/api/export":
+                self._answer(lambda: export_json(connect))
             elif self.path == "/api/backups":
                 self._answer(backups_json)
             elif self.path == "/api/presets":

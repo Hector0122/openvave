@@ -108,6 +108,10 @@ def preset_problem(data: bytes) -> str | None:
         return "the name must be 1–20 printable ASCII characters"
     if data[364:368] != b"NGD4":
         return "not a TANK PRO preset (no NGD4 marker at 364)"
+    if any(data[s] not in (0, 1) for s in SWITCHES):
+        return "a block switch is not 0 or 1"
+    if sorted(data[ORDER : ORDER + len(BLOCKS)]) != list(range(len(BLOCKS))):
+        return "the chain order does not list each block once"
     return None
 
 
