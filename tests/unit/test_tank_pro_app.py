@@ -116,5 +116,8 @@ def test_launcher_matches_the_app_window(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(tank_pro_ui.shutil, "which", lambda name: f"/usr/bin/{name}")
     text = tank_pro_ui.install_launcher(8765, home=tmp_path).read_text()
     assert "StartupWMClass=chrome-127.0.0.1__-Default\n" in text
+    # and the window takes its name from a hidden twin named after the app id
+    twin = tmp_path / ".local/share/applications/chrome-127.0.0.1__-Default.desktop"
+    assert twin.read_text() == text + "NoDisplay=true\n"
     monkeypatch.setattr(tank_pro_ui.shutil, "which", lambda name: None)
     assert "StartupWMClass" not in tank_pro_ui.install_launcher(8765, home=tmp_path).read_text()

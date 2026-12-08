@@ -548,7 +548,8 @@ def install_launcher(port: int, home: Path | None = None) -> Path:
     command = Path(sys.executable).parent / "openvave"
     entry = data / "applications" / f"{APP_ID}.desktop"
     entry.parent.mkdir(parents=True, exist_ok=True)
-    entry.write_text(
+    wm_class = window_class()
+    text = (
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=TANK PRO\n"
@@ -557,8 +558,13 @@ def install_launcher(port: int, home: Path | None = None) -> Path:
         f"Icon={icon}\n"
         "Terminal=false\n"
         "Categories=AudioVideo;Audio;\n"
-        + (f"StartupWMClass={wm_class}\n" if (wm_class := window_class()) else "")
+        + (f"StartupWMClass={wm_class}\n" if wm_class else "")
     )
+    entry.write_text(text)
+    if wm_class:
+        # COSMIC names the window after the desktop file whose name is its app id (StartupWMClass
+        # alone gives the icon but not the name), so a hidden twin carries that name.
+        (entry.parent / f"{wm_class}.desktop").write_text(text + "NoDisplay=true\n")
     return entry
 
 
