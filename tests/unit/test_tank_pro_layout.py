@@ -48,7 +48,7 @@ def test_dly_and_rev_params() -> None:
             data[start + 2 * k : start + 2 * k + 2] = value.to_bytes(2, "little")
     got = blocks(bytes(data))
     assert got[8]["params"] == {"Time": 350, "Fb": 30, "Mix": 70, "Sync": 0, "S-Bpm": 80}
-    assert got[9]["params"] == {"Decay": 40, "Mix": 30, "Hpass": 80, "LPass": 60, "Depth": 40}
+    assert got[9]["params"] == {"Decay": 40, "Mix": 30, "HPass": 80, "LPass": 60, "Depth": 40}
 
 
 def test_ds_shares_amp_names_and_eq_keeps_half_db_raw() -> None:
@@ -89,10 +89,25 @@ def test_model_names_follow_the_manual_numbering_minus_one() -> None:
     assert got[3]["model_name"] == "CT-BOSS-OD"
     assert got[4]["model_name"] == "CT-RAND666-DS"
     assert got[5]["model_name"] is None
-    assert got[0]["model_name"] is None  # WAH: no list yet
+    assert got[0]["model_name"] == "X-Wah"
 
 
 def test_chain_order() -> None:
     data = bytearray(PRESET_SIZE)
     data[34:44] = bytes([0, 1, 2, 3, 4, 5, 6, 7, 9, 8])  # DLY and REV swapped
     assert chain(bytes(data))[-2:] == ["REV", "DLY"]
+
+
+def test_fx_names_depend_on_the_model() -> None:
+    data = bytearray(PRESET_SIZE)
+    data[88:90] = (66).to_bytes(2, "little")  # FX1 value 0
+    data[90:92] = (1).to_bytes(2, "little")  # FX1 value 1
+    got = blocks(bytes(data))
+    assert got[1]["model_name"] == "Noise Gate++"
+    assert got[1]["params"] == {"Gate": 66, "Detect": 1}
+    data[55] = 6  # FX1 model 6 (manual order): Compress Pro
+    got = blocks(bytes(data))
+    assert got[1]["model_name"] == "Compress Pro"
+    assert list(got[1]["params"])[:2] == ["Ratio", "Gain"]
+    data[55] = 99  # beyond the list
+    assert blocks(bytes(data))[1]["params"] == {}

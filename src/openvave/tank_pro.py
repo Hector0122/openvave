@@ -18,7 +18,7 @@ from openvave.protocol.commands import ReadTarget, build_raw_read, parse_raw_rep
 from openvave.protocol.frame import QUERY, READ, decode_frame
 from openvave.protocol.identity import TANK_PRO_NAME
 from openvave.session import DEFAULT_TIMEOUT, TankG
-from openvave.tank_pro_models import MODELS
+from openvave.tank_pro_models import EFFECTS, MODELS
 from openvave.transport import Transport
 
 PRESET_SIZE = 388
@@ -35,18 +35,14 @@ PARAMS_OFFSET = 64
 PARAMS_PER_BLOCK = 12
 """Block ``i`` keeps 12 signed 16-bit LE values at ``64 + 24·i``; the model only names them."""
 _PREAMP = ("Gain", "Level", "Bass", "Middle", "Treble", "Reso", "Pres", "Bright")
-PARAM_NAMES: dict[str, tuple[str, ...]] = {
-    "WAH": ("Value", "Gain", "Level"),
+SHARED_PARAMS: dict[str, tuple[str, ...]] = {
     "DS": _PREAMP,
     "AMP": _PREAMP,
     "CAB": ("Level", "Lcut", "Hcut"),  # Lcut in Hz, Hcut in 100 Hz
-    "EQ": ("100Hz", "200Hz", "400Hz", "800Hz", "1.6kHz", "3.2kHz"),  # half-dB steps
-    "MOD": ("Speed", "Depth", "Mix", "Sync", "S-Bpm"),  # Speed: tenths, or a note if Sync
-    "DLY": ("Time", "Fb", "Mix", "Sync", "S-Bpm"),
-    "REV": ("Decay", "Mix", "Hpass", "LPass", "Depth"),
 }
-"""Names of the leading values of a block, in screen order (only blocks mapped so far).
-EQ values are stored in half-dB steps: the screen shows value / 2."""
+"""Value names of the blocks whose models all share them; the others are per model in
+:data:`openvave.tank_pro_models.EFFECTS`. Units seen: EQ in half-dB steps (screen = value / 2), MOD
+Speed in tenths (or a note with Sync on), DLY Time in ms."""
 KIND = "openvave.tank-pro-backup"
 FORMAT_VERSION = 1
 
@@ -83,9 +79,13 @@ def block_values(data: bytes, index: int) -> tuple[int, ...]:
     )
 
 
-def _model_name(block: str, model: int) -> str | None:
+def describe_model(block: str, model: int) -> tuple[str | None, tuple[str, ...]]:
+    """Name and value names of ``model`` in ``block`` (from the manual; ``None, ()`` if unknown)."""
+    effects = EFFECTS.get("FX" if block in ("FX1", "FX2") else block)
+    if effects is not None:
+        return effects[model] if model < len(effects) else (None, ())
     names = MODELS.get(block, ())
-    return names[model] if model < len(names) else None
+    return (names[model] if model < len(names) else None), SHARED_PARAMS.get(block, ())
 
 
 def chain(data: bytes) -> list[str]:
@@ -96,16 +96,20 @@ def chain(data: bytes) -> list[str]:
 def blocks(data: bytes) -> list[dict[str, Any]]:
     """Each block's name, on/off switch, model number and name (from the manual, when listed) and
     named values (confirmed on fw 40, see tank-pro.md)."""
-    return [
-        {
-            "block": name,
-            "on": data[SWITCH_OFFSET + i] == 1,
-            "model": data[MODEL_OFFSET + i],
-            "model_name": _model_name(name, data[MODEL_OFFSET + i]),
-            "params": dict(zip(PARAM_NAMES.get(name, ()), block_values(data, i), strict=False)),
-        }
-        for i, name in enumerate(BLOCKS)
-    ]
+    found = []
+    for i, block in enumerate(BLOCKS):
+        model = data[MODEL_OFFSET + i]
+        model_name, names = describe_model(block, model)
+        found.append(
+            {
+                "block": block,
+                "on": data[SWITCH_OFFSET + i] == 1,
+                "model": model,
+                "model_name": model_name,
+                "params": dict(zip(names, block_values(data, i), strict=False)),
+            }
+        )
+    return found
 
 
 @dataclass(frozen=True)

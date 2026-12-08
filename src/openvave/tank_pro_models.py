@@ -64,3 +64,144 @@ CAB = (
 )  # fmt: skip
 
 MODELS: dict[str, tuple[str, ...]] = {"DS": DS, "AMP": AMP, "CAB": CAB}
+
+# Effects with their parameters in screen order, from the manual's per-module pages (fw 40).
+# The model byte indexes these lists in this order; checked on the pedal only for model 0 of each
+# block. Names in screen spelling where the pedal was seen (X-Wah, Noise Gate++); the manual lists
+# fewer parameters for those two.
+_WAH = ("Value", "Gain", "Level")
+_COMP = ("Sustain", "Attack", "Level", "Blend")
+_COMP_PRO = ("Ratio", "Gain", "Knee", "Thd", "Attack", "Level", "Blend")
+_F_COMP = ("Ratio", "Gain", "Knee", "Thd", "Attack", "Tone", "Level", "Blend")
+_TONE_BOOST = ("Gain", "Bass", "Mid", "Treble", "Level")
+_SHARED_WAH_FX = (
+    ("Compress", _COMP),
+    ("Compress Pro", _COMP_PRO),
+    ("F Compress", _F_COMP),
+    ("Boost", ("Gain", "Level")),
+    ("A Boost", _TONE_BOOST),
+    ("B Boost", _TONE_BOOST),
+    ("E Boost", _TONE_BOOST),
+    ("Boost ED", ("Gain", "Grit", "Level")),
+)
+_OTHER = (
+    ("Lofi", ("Bit", "Level", "Filter")),
+    ("Pitch", ("HPitch", "LPitch", "HighLvl", "LowLvl", "DryLvl")),
+    ("Pitch shifter", ("Semi",)),
+    ("Octave", ("HighLvl", "LowLvl", "DryLvl")),
+    ("Ring", ("Freq", "Mix")),
+)
+_SYNC = ("Sync", "S-Bpm")
+_CHORUS = ("Speed", "Depth", "Mix", *_SYNC)
+_FLANGER = ("Speed", "Depth", "Fb", "Mix", *_SYNC)
+_TREMOLO = ("Speed", "Depth", "Level", *_SYNC)
+_VIBRATO = ("Speed", "Depth", *_SYNC)
+_STEREO_MOD = ("Speed", "Stage", "Regen", "Mix", "Lfo", *_SYNC)
+_ECHO = ("Time", "Fb", "Mix", *_SYNC)
+_MODERN = ("Time", "Fb", "Mix", "Phaser", "Mod", *_SYNC)
+
+
+def _wobble(extra: str) -> tuple[str, ...]:
+    return ("Time", "Fb", "Mix", extra, "Speed", "Depth", *_SYNC)
+
+
+_DLY_MONO = (
+    ("Clean", _ECHO),
+    ("Modern", _MODERN),
+    ("Echo", _ECHO),
+    ("Analog", _ECHO),
+    ("Duck", _wobble("Release")),
+    ("Dtype", _wobble("Grit")),
+    ("Tremolo", _wobble("Pattern")),
+    ("Filter", _wobble("Filter")),
+    ("Dual", _wobble("T-Mode")),
+    ("Lofi", _wobble("Grit")),
+    ("Pattern", _wobble("Pattern")),
+    ("Ice", ("Time", "Fb", "Mix", "Pitch", "Mod", *_SYNC)),
+    ("Reverse", _MODERN),
+)
+_STEREO_DLY = {"Tremolo": ("Time", "Fb", "Mix", "Pattern", "Speed", "Depth", "Dive", *_SYNC)}
+_ROOM = ("Decay", "Mix", "HPass", "LPass", "Depth")
+_REV_MONO = (
+    ("Room", _ROOM),
+    ("Hall", _ROOM),
+    ("Plate", ("Decay", "Mix", "HPass", "LPass", "Mod")),
+    ("Spring", ("Decay", "Mix", "HPass", "LPass", "Combs")),
+    ("Shimmer", ("Decay", "Mix", "Tone", "Pitch", "Amount")),
+    ("Bloom", ("Decay", "Mix", "Tone", "Lend", "Length")),
+    ("Cloud", ("Decay", "Mix", "HPass", "LPass", "Diff")),
+    ("Lofi", ("Decay", "Mix", "Sample", "Noise", "Mod")),
+    ("Swell", ("Decay", "Mix", "Tone", "Lend", "Rise")),
+)
+
+EFFECTS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
+    "WAH": (
+        ("X-Wah", _WAH),
+        ("Funk-Wah", _WAH),
+        ("Slide-Wah", _WAH),
+        ("Cry-Wah", _WAH),
+        ("Wah-Wah", ("Speed", "Q", "Width", "Mix", "Level", *_SYNC)),
+        ("Sense-Wah", ("Sense", "Attack", "Q", "fPeak", "Mix", "Width", "Level")),
+        *_SHARED_WAH_FX,
+    ),
+    "FX": (
+        ("Noise Gate++", ("Gate", "Detect")),
+        ("AI Gate MS", ("Gate", "Bias")),
+        ("Soft Gate", ("Thd",)),
+        ("Hard Gate", ("Thd",)),
+        ("Pro Gate", ("Att", "Rel", "Thd", "Kw", "Ratio")),
+        *_SHARED_WAH_FX,
+        *_OTHER,
+        ("Exp_Vol", ("Vol",)),
+        ("Exp_Pan", ("Pan",)),
+    ),
+    "EQ": (
+        ("Guitar EQ 6", ("100Hz", "200Hz", "400Hz", "800Hz", "1.6kHz", "3.2kHz")),
+        ("Bass EQ 7", ("50Hz", "120Hz", "400Hz", "500Hz", "800Hz", "4.5kHz", "10kHz")),
+        (
+            "Normal EQ 10",
+            (
+                "31.25Hz",
+                "62.5Hz",
+                "125Hz",
+                "250Hz",
+                "500Hz",
+                "1kHz",
+                "2kHz",
+                "4kHz",
+                "8kHz",
+                "16kHz",
+            ),
+        ),
+        *_OTHER,
+    ),  # fmt: skip
+    "MOD": (
+        ("Chorus", _CHORUS),
+        ("Tri Chorus", _CHORUS),
+        ("Flanger", _FLANGER),
+        ("Tri Flanger", _FLANGER),
+        ("Tremolo", _TREMOLO),
+        ("Tri Tremolo", _TREMOLO),
+        ("Opto Tremolo", _TREMOLO),
+        ("Phaser", ("Speed", "MidCut", "Reso", "Fb", *_SYNC)),
+        ("Vibrato", _VIBRATO),
+        ("Tri Vibrato", _VIBRATO),
+        ("Opto Vibrato", _VIBRATO),
+        ("Univibe", _CHORUS),
+        ("Tri Univibe", _CHORUS),
+        ("Autofilter", ("Speed", "Min", "Max", "Mix", "Fb", *_SYNC)),
+        ("Phaser Stereo", _STEREO_MOD),
+        ("Flanger Stereo", ("Speed", "Depth", "Regen", "Mix", "Jet", "Lfo", *_SYNC)),
+        ("Vibe Stereo", _STEREO_MOD),
+        ("Chorus Stereo", ("Speed", "Depth", "Mode", "Mix", *_SYNC)),
+        ("Tremolo Stereo", ("Speed", "Depth", "Level", "Mode", *_SYNC)),
+        ("Vibrato Stereo", ("Speed", "Depth", "Bits", "Mix", *_SYNC)),
+    ),
+    "DLY": (
+        *_DLY_MONO,
+        ("PingPong Stereo", _ECHO),
+        *((f"{name} Stereo", _STEREO_DLY.get(name, p)) for name, p in _DLY_MONO),
+    ),
+    "REV": (*_REV_MONO, *((f"{name} Stereo", p) for name, p in _REV_MONO)),
+}
+"""Per-model names and parameters of the blocks whose models differ. FX1 and FX2 share "FX"."""

@@ -95,8 +95,13 @@ DLY, REV.
 ### Model numbers
 
 The model byte is the number in the printed manual ("Effects Description") **minus 1**. The DS,
-AMP and CAB lists are transcribed in `src/openvave/tank_pro_models.py`; the manual pages for WAH,
-FX1, FX2, EQ, MOD, DLY and REV were not available. Checked on the pedal:
+AMP and CAB lists are transcribed in `src/openvave/tank_pro_models.py`. WAH (14), FX1/FX2 (20 each,
+same list), EQ (8), MOD (20), DLY (27) and REV (18) come from the per-module pages of the official
+manual PDF (`manualf.oss-cn-hongkong.aliyuncs.com/manual/Combined-Effect-Pedals/TANK-PRO.pdf`), in
+the order those pages list them, with each effect's parameters. That order is checked only for
+model 0 of each block; the manual's summary table lists MOD in a different order. The manual's
+parameter lists can be short: it gives X-Wah only "Value" and Noise Gate++ only "Gate", while the
+screen shows Value/Gain/Level and Gate/Detect. Checked on the pedal:
 
 | Block | Number | Name on screen |
 |---|---|---|
