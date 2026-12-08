@@ -78,3 +78,15 @@ def test_cab_params() -> None:
     for k, value in enumerate((40, 50, 105)):
         data[184 + 2 * k : 186 + 2 * k] = value.to_bytes(2, "little")
     assert blocks(bytes(data))[5]["params"] == {"Level": 40, "Lcut": 50, "Hcut": 105}
+
+
+def test_model_names_follow_the_manual_numbering_minus_one() -> None:
+    data = bytearray(PRESET_SIZE)
+    data[57] = 6  # DS: 7th in the manual
+    data[58] = 3  # AMP: No. 4 in the manual
+    data[59] = 200  # CAB: beyond the list
+    got = blocks(bytes(data))
+    assert got[3]["model_name"] == "CT-BOSS-OD"
+    assert got[4]["model_name"] == "CT-RAND666-DS"
+    assert got[5]["model_name"] is None
+    assert got[0]["model_name"] is None  # WAH: no list yet

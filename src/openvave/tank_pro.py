@@ -18,6 +18,7 @@ from openvave.protocol.commands import ReadTarget, build_raw_read, parse_raw_rep
 from openvave.protocol.frame import QUERY, READ, decode_frame
 from openvave.protocol.identity import TANK_PRO_NAME
 from openvave.session import DEFAULT_TIMEOUT, TankG
+from openvave.tank_pro_models import MODELS
 from openvave.transport import Transport
 
 PRESET_SIZE = 388
@@ -80,13 +81,20 @@ def block_values(data: bytes, index: int) -> tuple[int, ...]:
     )
 
 
+def _model_name(block: str, model: int) -> str | None:
+    names = MODELS.get(block, ())
+    return names[model] if model < len(names) else None
+
+
 def blocks(data: bytes) -> list[dict[str, Any]]:
-    """Each block's name, on/off switch and model number (confirmed on fw 40, see tank-pro.md)."""
+    """Each block's name, on/off switch, model number and name (from the manual, when listed) and
+    named values (confirmed on fw 40, see tank-pro.md)."""
     return [
         {
             "block": name,
             "on": data[SWITCH_OFFSET + i] == 1,
             "model": data[MODEL_OFFSET + i],
+            "model_name": _model_name(name, data[MODEL_OFFSET + i]),
             "params": dict(zip(PARAM_NAMES.get(name, ()), block_values(data, i), strict=False)),
         }
         for i, name in enumerate(BLOCKS)

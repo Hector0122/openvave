@@ -91,12 +91,16 @@ DLY, REV.
 | REV | 286 | 3 | LPass | 0–100? | 80→60 |
 | REV | 288 | 4 | Depth | 0–100? | screen order only |
 
-### Model numbers seen
+### Model numbers
+
+The model byte is the number in the printed manual ("Effects Description") **minus 1**. The DS,
+AMP and CAB lists are transcribed in `src/openvave/tank_pro_models.py`; the manual pages for WAH,
+FX1, FX2, EQ, MOD, DLY and REV were not available. Checked on the pedal:
 
 | Block | Number | Name on screen |
 |---|---|---|
 | AMP | 0 | CT-RJ20-CL |
-| AMP | 1 | CT-JIM11-OD |
+| AMP | 1 | CT-JIMI1-OD |
 | AMP | 3 | CT-RAND666-DS |
 | WAH | 0 | X-Wha |
 | DS | 6 | CT-BOSS-OD |
@@ -104,3 +108,10 @@ DLY, REV.
 | EQ | 0 | Guitar EQ 6 |
 | MOD | 0 | Chorus |
 | DLY | 0 | Clean |
+
+### FX1 / FX2
+
+Each FX model gives the 12 values its own meaning, so no names are fixed for these blocks.
+Seen on FX1 model 0 (Noise Gate ++): value 0 = Gate (88, 50→66), value 1 = Detect (90, a list:
+0 Input, 1 PreGate). Rule observed on every block so far: values are stored in screen order, page
+by page, so a model's names only need its screen list.
