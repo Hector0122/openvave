@@ -59,6 +59,13 @@ class FakeTone3000:
                 }
             ]
             return json.dumps({"data": data, "page": page, "total_pages": 2}).encode()
+        if "/tones/search?" in url:
+            user = {"username": "ampguy", "display_name": "Amp Guy"}
+            data = [
+                {"id": 1, "title": "Plexi", "user": user, "models_count": 3, "gear": "amp"},
+                {"id": 2, "title": "Only A1", "user": user, "models_count": 0, "gear": "amp"},
+            ]
+            return json.dumps({"data": data, "page": 2, "total_pages": 4}).encode()
         raise AssertionError(url)
 
 
@@ -185,3 +192,32 @@ def test_requests_name_the_app_not_python(monkeypatch: pytest.MonkeyPatch) -> No
     tone3000._http("GET", "https://www.tone3000.com/api/v1/tones/1", None, "TOKEN")
     agent = seen[0].get_header("User-agent")
     assert agent == tone3000.AGENT and "Python" not in agent
+
+
+def test_search_asks_for_a2_nam_with_the_filters_and_drops_empty_tones(config: Path) -> None:
+    fake = FakeTone3000()
+    account = tone3000.Account(fake, config)
+    account.sign_in("CODE", "V", "R")
+    found = tone3000.search(account, " marshall ", "nam", "amp", "trending", 2)
+    sent = urllib.parse.parse_qs(urllib.parse.urlsplit(fake.calls[-1][1]).query)
+    assert sent == {
+        "query": ["marshall"],
+        "page": ["2"],
+        "page_size": ["24"],
+        "format": ["nam"],
+        "architecture": ["2"],
+        "gears": ["amp"],
+        "sort": ["trending"],
+    }
+    assert fake.calls[-1][3] == "A1"  # signed in
+    assert (found["page"], found["pages"]) == (2, 4)
+    assert [(t["title"], t["creator"], t["models"]) for t in found["tones"]] == [
+        ("Plexi", "Amp Guy", 3)
+    ]
+    assert found["tones"][0]["url"] == "https://www.tone3000.com/tones/1"
+    # an IR search takes no gear or architecture; unknown filters are left out
+    tone3000.search(account, "4x12", "ir", "amp", "random", 1)
+    sent = urllib.parse.parse_qs(urllib.parse.urlsplit(fake.calls[-1][1]).query)
+    assert sent == {"query": ["4x12"], "page": ["1"], "page_size": ["24"], "format": ["ir"]}
+    with pytest.raises(ValueError):
+        tone3000.search(account, "x", "zip")

@@ -103,6 +103,18 @@
   .usage { flex-basis:100%; order:1; font-size:13px; color:var(--dim); }
   .usage.free { color:var(--ok); }
   .usage.warn { color:#ffb454; }
+  .finder { display:flex; flex-direction:column; gap:10px; }
+  .finder .frow { display:flex; flex-wrap:wrap; gap:8px; }
+  .finder input, .finder select { padding:9px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); color:var(--text); font-size:14px; }
+  .finder input { flex:1 1 220px; min-width:0; }
+  .finder .results { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; }
+  .hit { display:flex; gap:10px; align-items:center; text-align:left; padding:8px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); color:var(--text); min-width:0; }
+  .hit:hover, .hit:focus-visible { border-color:var(--accent); }
+  .hit img, .hit .ph { width:48px; height:48px; border-radius:8px; object-fit:cover; flex:none; background:#262a35; }
+  .hit .tx { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .hit b { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hit span { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .finder .fmsg { margin:0; font-size:13px; color:var(--dim); } .finder .fmsg a { color:var(--accent2); }
   .t3k { margin-top:22px; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); display:flex; flex-direction:column; gap:10px; }
   .t3k .row { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; }
   .t3k h3 { margin:0; font-size:16px; }
@@ -409,6 +421,16 @@ function loadPanel(block) {
       <label class="drop">${UPLOAD_ICON}<input type="file" class="sr"><b class="t">Desde tu PC</b><span class="s"></span></label>
       <a class="t3kbtn"><span class="logo"><img src="/tone3000.svg" alt="TONE3000"></span><b class="t">Buscar en TONE3000</b><span class="s">Elige un tono allá y regresas aquí</span><span class="pw">Powered by TONE3000</span></a>
     </div>
+    <form class="finder" role="search">
+      <div class="frow">
+        <input type="search" spellcheck="false">
+        <select class="gear" aria-label="Tipo de equipo"><option value="">Todo</option><option value="amp">Amplis</option><option value="amp-cab">Ampli + gabinete</option><option value="pedal">Pedales</option></select>
+        <select class="sort" aria-label="Orden"><option value="">Más relevantes</option><option value="trending">Tendencia</option><option value="downloads-all-time">Más descargados</option><option value="newest">Nuevos</option></select>
+        <button class="btn">Buscar</button>
+      </div>
+      <p class="fmsg" aria-live="polite"></p>
+      <div class="results"></div>
+    </form>
     <div class="load-go">
       <label class="field"><span>Guardar en</span><select class="model"></select></label>
       <span class="usage" aria-live="polite"></span>
@@ -419,8 +441,9 @@ function loadPanel(block) {
   box.querySelector("h3").textContent = L.title; box.querySelector(".load-head .sub").textContent = `${L.what} · ${block}`;
   box.querySelector(".note").textContent = L.help;
   const find = box.querySelector(".t3kbtn"); find.href = `/tone3000/login?format=${L.fmt}`;
+  finderUI(box.querySelector(".finder"), block);
   const drop = box.querySelector(".drop"), hint = drop.querySelector(".s");
-  const target = box.querySelector("select"), file = box.querySelector("input[type=file]");
+  const target = box.querySelector(".load-go select"), file = box.querySelector("input[type=file]");
   const name = box.querySelector("input[type=text]"), btn = box.querySelector("button.go");
   target.setAttribute("aria-label", `${L.place} que se reemplaza`); file.accept = L.accept;
   file.setAttribute("aria-label", `Archivo ${L.what} (${L.file})`); name.setAttribute("aria-label", `Nombre del ${L.what}`);
@@ -534,6 +557,64 @@ function t3kPanel() {
     toast(`“${title}” de TONE3000 quedó en el ${L.place} #${slot + 1}; ya suena en este preset.`);
   };
   return box;
+}
+// search TONE3000 from here: NAM A2 only (the server asks for it), one page at a time, nothing kept
+const finder = { AMP:{ q:"", gear:"", sort:"", rows:null, page:0, pages:0, msg:"" }, CAB:{ q:"", gear:"", sort:"", rows:null, page:0, pages:0, msg:"" } };
+function finderUI(form, block) {
+  const F = finder[block], L = LOADERS[block];
+  const q = form.querySelector("input"), gear = form.querySelector(".gear"), sort = form.querySelector(".sort");
+  q.placeholder = block === "AMP" ? "Buscar NAM A2: plexi, tube screamer…" : "Buscar IR: 4x12, V30, Mesa…";
+  q.setAttribute("aria-label", `Buscar ${L.what} en TONE3000`);
+  q.value = F.q; gear.value = F.gear; sort.value = F.sort; gear.hidden = block !== "AMP";
+  for (const el of [q, gear, sort]) { el.onfocus = () => interacting = true; el.onblur = () => interacting = false; }
+  const msg = form.querySelector(".fmsg");
+  if (/entra a TONE3000|vuelve a entrar/.test(F.msg)) {
+    msg.textContent = "Para buscar, primero entra a TONE3000: ";
+    const a = document.createElement("a"); a.href = `/tone3000/login?format=${L.fmt}`; a.textContent = "Entrar a TONE3000"; msg.append(a);
+  } else msg.textContent = F.msg;
+  const list = form.querySelector(".results");
+  for (const t of F.rows || []) {
+    const hit = document.createElement("button"); hit.type = "button"; hit.className = "hit";
+    const pic = document.createElement(t.image ? "img" : "span");
+    if (t.image) { pic.src = t.image; pic.alt = ""; pic.loading = "lazy"; } else pic.className = "ph";
+    const tx = document.createElement("span"); tx.className = "tx";
+    const b = document.createElement("b"); b.textContent = t.title;
+    const by = document.createElement("span"); by.textContent = `de ${t.creator}`;
+    const n = document.createElement("span");
+    n.textContent = `${t.models} ${block === "AMP" ? "NAM A2" : "IR"} · ${t.downloads.toLocaleString("es-MX")} descargas`;
+    tx.append(b, by, n); hit.append(pic, tx);
+    hit.title = `Ver los archivos de «${t.title}»`;
+    hit.onclick = () => pickTone(t.id, hit);
+    list.append(hit);
+  }
+  if (F.page && F.page < F.pages) {
+    const more = document.createElement("button"); more.type = "button"; more.className = "btn"; more.textContent = "Más resultados";
+    more.onclick = () => runSearch(block, F.page + 1, more); list.append(more);
+  }
+  form.onsubmit = e => {
+    e.preventDefault();
+    Object.assign(F, { q:q.value, gear:gear.value, sort:sort.value });
+    document.activeElement?.blur();
+    runSearch(block, 1, form.querySelector(".frow .btn"));
+  };
+}
+async function runSearch(block, page, btn) {
+  const F = finder[block], L = LOADERS[block];
+  btn.disabled = true; btn.textContent = "Buscando…";
+  const args = new URLSearchParams({ q:F.q, format:L.fmt, gear:F.gear, sort:F.sort, page });
+  try {
+    const r = await api("/api/tone3000/search?" + args);
+    F.rows = page === 1 ? r.tones : [...(F.rows || []), ...r.tones]; F.page = r.page; F.pages = r.pages;
+    F.msg = F.rows.length ? "" : `No encontré ${block === "AMP" ? "tonos con NAM A2" : "IR"} con esa búsqueda.`;
+  } catch (e) { F.msg = e.message; }
+  render();
+}
+async function pickTone(id, hit) {
+  hit.disabled = true;
+  try {
+    t3k = await api("/api/tone3000/tone?id=" + id); t3kFile = null; render();
+    document.querySelector(".t3k")?.scrollIntoView({ behavior:"smooth", block:"start" });
+  } catch (e) { hit.disabled = false; toast("No se pudo leer el tono de TONE3000: " + e.message, true); }
 }
 async function openTone3000() {
   const m = location.hash.match(/^#t3k=(\d+)$/);

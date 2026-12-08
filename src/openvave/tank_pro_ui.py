@@ -366,6 +366,18 @@ def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
                 except OpenvaveError as err:
                     message = f'<p>{html.escape(str(err))}</p><p><a href="/">Volver</a></p>'
                     self._send(502, message.encode(), "text/html; charset=utf-8")
+            elif url.path == "/api/tone3000/search":
+                arg = {k: v[0] for k, v in query.items()}
+                self._answer(
+                    lambda: tone3000.search(
+                        ACCOUNT,
+                        arg.get("q", ""),
+                        arg.get("format", ""),
+                        arg.get("gear", ""),
+                        arg.get("sort", ""),
+                        int(arg.get("page", "1")),
+                    )
+                )
             elif url.path == "/api/tone3000/tone":
                 tone_id = int(query.get("id", ["0"])[0])
                 self._answer(lambda: tone3000.tone_with_models(ACCOUNT, tone_id))

@@ -342,7 +342,10 @@ the chosen one. In the AMP block, "Cargar NAM" stores a NAM **A2** model (the TO
 refused) in the AMP model chosen, converted as M-EFCS's "A2 Lite" import does, and selects it.
 Model lists show the pedal's own names, so a CAB loaded with an IR shows the IR's name.
 "Buscar IR / NAM en TONE3000" opens TONE3000's own page (sign in, pick a tone; Powered by TONE3000) and
-comes back to the app (NAM files that are not A2 are shown but cannot be picked), which then downloads the chosen file only when you load it and notes its
+comes back to the app (NAM files that are not A2 are shown but cannot be picked). The search box
+under it searches TONE3000 from the app (once signed in; one page of 24 at a time, nothing kept):
+NAM searches ask for A2 only and can be narrowed to amps, amp + cab or pedals and sorted; a result
+opens the same file list. The app downloads the chosen file only when you load it and notes its
 creator and license in `<backup dir>/tone3000-loaded.jsonl`. It needs your TONE3000 publishable
 key (Settings → API) in `~/.config/openvave/tone3000.json` as `{"client_id": "t3k_pub_…"}`, with
 `http://127.0.0.1:8765/tone3000/callback` among the key's allowed redirect URIs. The secret key is

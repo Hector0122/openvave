@@ -197,6 +197,48 @@ def tone_with_models(account: Account, tone_id: int) -> dict[str, Any]:
     }
 
 
+GEARS = ("amp", "amp-cab", "pedal")  # what a NAM can capture; an IR search takes none
+SORTS = ("best-match", "trending", "downloads-all-time", "newest")
+
+
+def search(
+    account: Account, query: str, fmt: str, gear: str = "", sort: str = "", page: int = 1
+) -> dict[str, Any]:
+    """One page of TONE3000's tone search, as the user typed it (nothing is cached). NAM searches
+    ask for A2 only (``models_count`` then counts A2 files) and drop tones without any."""
+    if fmt not in ("nam", "ir"):
+        raise ValueError("search NAM or IR tones")
+    params: dict[str, str | int] = {"query": query.strip()[:100], "page": max(1, page)}
+    params |= {"page_size": 24, "format": fmt}
+    if fmt == "nam":
+        params["architecture"] = "2"
+        if gear in GEARS:
+            params["gears"] = gear
+    if sort in SORTS:
+        params["sort"] = sort
+    answer = account.get(f"tones/search?{urllib.parse.urlencode(params)}")
+    tones = []
+    for t in answer.get("data", []):
+        if not t.get("models_count"):
+            continue
+        user = t.get("user") or {}
+        tones.append(
+            {
+                "id": t["id"],
+                "title": t.get("title", ""),
+                "creator": user.get("display_name") or user.get("username", ""),
+                "gear": t.get("gear", ""),
+                "models": t["models_count"],
+                "downloads": t.get("downloads_count", 0),
+                "license": t.get("license", ""),
+                "image": _image(t.get("images")),
+                "url": t.get("url") or f"{SITE}/tones/{t['id']}",
+            }
+        )
+    pages = int(answer.get("total_pages", 1))
+    return {"page": int(answer.get("page", page)), "pages": pages, "tones": tones}
+
+
 def _image(images: Any) -> str | None:
     first = images[0] if isinstance(images, list) and images else None
     url = first.get("url") if isinstance(first, dict) else first

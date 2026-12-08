@@ -65,6 +65,25 @@ lo puede leer de vuelta, así que prueba solo en los lugares de la tabla.
   - Debe pasar: el 30C y el 30D cambian de lugar, y con Deshacer vuelven a como estaban. La copia
     reemplaza el destino, y Deshacer lo regresa. Ningún otro preset cambia.
 
+- [ ] **12. Exportar e importar.**
+  - Haz esto: en "Mis presets", toca **Exportar todos** (tarda unos 12 s) y guarda el archivo. Luego
+    **Importar…**, elige ese archivo, busca el 30C en la lista, ponle destino **30D** e
+    "Importar en 30D" (dos clics). Después toca **Deshacer** en el aviso.
+  - Debe pasar: se descarga un `tankpro-presets-….json`; el 30D queda igual al 30C y con Deshacer
+    regresa a como estaba. Ningún otro preset cambia.
+
+- [ ] **13. Renombrar sin cargar.**
+  - Haz esto: en "Mis presets", con otro preset cargado, toca **✎** en el 30D, escribe "PRUEBA 13"
+    y Enter. Revisa la pantalla de la pedalera al cargar el 30D. Luego **Deshacer**.
+  - Debe pasar: el 30D se llama "PRUEBA 13" (y suena igual que antes); con Deshacer vuelve a su
+    nombre. El preset que estaba sonando no cambia.
+
+- [ ] **14. Buscar en TONE3000 desde la app.**
+  - Haz esto: bloque AMP → escribe "tube screamer" en el buscador, elige "Pedales" y **Buscar**.
+    Toca un resultado, elige un archivo y cárgalo en el **#89**.
+  - Debe pasar: salen tonos con NAM A2 (con foto, autor y descargas); "Más resultados" trae más;
+    el tono elegido abre su lista de archivos y se carga como en la prueba 3.
+
 ### Actualización automática (después de publicar la versión 0.8.0)
 
 - [ ] **10. Actualizar desde la app.**

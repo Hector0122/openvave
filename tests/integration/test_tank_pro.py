@@ -751,3 +751,45 @@ def test_cli_usb_is_only_for_reads(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["preset", "select", "1A", "--usb"]) == 2
     assert cli.main(["set", "gain", "5", "--usb"]) == 2
     capsys.readouterr()
+
+
+@posix
+def test_ui_searches_tone3000_through_the_app(
+    pedal: Pedal, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import urllib.error
+    import urllib.request
+
+    from openvave import tank_pro_ui, tone3000
+
+    asked: list[str] = []
+
+    def fake(method: str, url: str, form: dict[str, str] | None, token: str | None) -> bytes:
+        asked.append(url)
+        assert token == "A" and "/tones/search?" in url
+        tone = {"id": 4, "title": "Plexi", "user": {"username": "u"}, "models_count": 2}
+        return json.dumps({"data": [tone], "page": 1, "total_pages": 1}).encode()
+
+    (tmp_path / "openvave").mkdir()
+    monkeypatch.setattr(tank_pro_ui, "ACCOUNT", tone3000.Account(fake, tmp_path / "openvave"))
+    server = tank_pro_ui.serve(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}/api/tone3000/search"
+    try:
+        # not signed in yet: the app says so (the page then offers "Entrar a TONE3000")
+        with pytest.raises(urllib.error.HTTPError) as failed:
+            urllib.request.urlopen(base + "?q=plexi&format=nam", timeout=5)
+        assert "entra a TONE3000" in json.loads(failed.value.read())["error"] and not asked
+        (tmp_path / "openvave" / "tone3000-token.json").write_text(
+            '{"access_token": "A", "expires_at": 4e9}'
+        )
+        with urllib.request.urlopen(base + "?q=plexi&format=nam&gear=pedal", timeout=5) as reply:
+            found = json.loads(reply.read())
+        assert [t["title"] for t in found["tones"]] == ["Plexi"]
+        assert "architecture=2" in asked[-1] and "gears=pedal" in asked[-1]
+        with pytest.raises(urllib.error.HTTPError) as failed:
+            urllib.request.urlopen(base + "?q=x&format=zip", timeout=5)
+        assert failed.value.code == 400
+    finally:
+        server.shutdown()
+        server.server_close()
