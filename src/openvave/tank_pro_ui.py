@@ -557,8 +557,7 @@ def install_launcher(port: int, home: Path | None = None) -> Path:
         f"Exec={command} ui --usb --open --port {port}\n"
         f"Icon={icon}\n"
         "Terminal=false\n"
-        "Categories=AudioVideo;Audio;\n"
-        + (f"StartupWMClass={wm_class}\n" if wm_class else "")
+        "Categories=AudioVideo;Audio;\n" + (f"StartupWMClass={wm_class}\n" if wm_class else "")
     )
     entry.write_text(text)
     if wm_class:
