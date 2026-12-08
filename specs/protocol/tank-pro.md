@@ -69,6 +69,11 @@ DLY, REV.
 | AMP | 172 | 6 | Pres (page 2) | 0–100? | 50→70 |
 | AMP | 174 | 7 | Bright (page 2) | 0–100? | 100→60 |
 | EQ | 208 + 2·k | 0–5 | 100Hz, 200Hz, 400Hz, 800Hz, 1.6kHz, 3.2kHz; **half-dB steps** (screen = value / 2) | −24…24 (±12 dB) | 100Hz +3→6, 400Hz −3→−6, 3.2kHz max +12→24 |
+| MOD | 232 | 0 | Speed: tenths (screen = value / 10) with Sync off; a note value with Sync on (6 = 1/4) | ? | 1.0 read 10, 2.0 read 20; Sync on turned it to 6 (screen 1/4), Sync off restored the speed |
+| MOD | 234 | 1 | Depth | 0–100? | screen order only |
+| MOD | 236 | 2 | Mix | 0–100? | screen order only |
+| MOD | 238 | 3 | Sync, 0 off / 1 on | 0–1 | off→on→off |
+| MOD | 240 | 4 | S-Bpm | ? | screen order only |
 | DLY | 256 | 0 | Time, ms (screen shows seconds) | ? | 0.500 s→0.350 s read 500→350 |
 | DLY | 258 | 1 | Fb | 0–100? | screen order only |
 | DLY | 260 | 2 | Mix | 0–100? | 50→70 |
@@ -89,4 +94,5 @@ DLY, REV.
 | AMP | 3 | CT-RAND666-DS |
 | DS | 6 | CT-BOSS-OD |
 | EQ | 0 | Guitar EQ 6 |
+| MOD | 0 | Chorus |
 | DLY | 0 | Clean |

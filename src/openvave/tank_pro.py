@@ -36,6 +36,7 @@ PARAM_NAMES: dict[str, tuple[str, ...]] = {
     "DS": _PREAMP,
     "AMP": _PREAMP,
     "EQ": ("100Hz", "200Hz", "400Hz", "800Hz", "1.6kHz", "3.2kHz"),  # half-dB steps
+    "MOD": ("Speed", "Depth", "Mix", "Sync", "S-Bpm"),  # Speed: tenths, or a note if Sync
     "DLY": ("Time", "Fb", "Mix", "Sync", "S-Bpm"),
     "REV": ("Decay", "Mix", "Hpass", "LPass", "Depth"),
 }

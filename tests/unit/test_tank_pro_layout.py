@@ -62,3 +62,12 @@ def test_ds_shares_amp_names_and_eq_keeps_half_db_raw() -> None:
     assert got[6]["params"] == {
         "100Hz": 6, "200Hz": 0, "400Hz": -6, "800Hz": 0, "1.6kHz": 0, "3.2kHz": 24,
     }  # fmt: skip
+
+
+def test_mod_params() -> None:
+    data = bytearray(PRESET_SIZE)
+    for k, value in enumerate((20, 50, 50, 1, 80)):
+        data[232 + 2 * k : 234 + 2 * k] = value.to_bytes(2, "little")
+    assert blocks(bytes(data))[7]["params"] == {
+        "Speed": 20, "Depth": 50, "Mix": 50, "Sync": 1, "S-Bpm": 80,
+    }  # fmt: skip
