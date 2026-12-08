@@ -73,10 +73,31 @@
   .knob .val { font:600 14px ui-monospace, monospace; background:none; border:1px solid transparent; border-radius:4px; width:84px; text-align:center; padding:1px 2px; }
   .knob .val:hover, .knob .val:focus { border-color:var(--line); background:var(--panel2); }
   .toggle { display:flex; flex-direction:column; align-items:center; gap:8px; padding-top:10px; }
-  .ir { margin-top:22px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; }
-  .ir h3 { margin:0; font-size:15px; width:100%; }
-  .ir p { margin:0; color:var(--dim); font-size:13px; width:100%; }
-  .ir input[type=text] { padding:7px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); width:16ch; }
+  .load { margin-top:22px; padding-top:18px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:14px; }
+  .load-head { display:flex; align-items:baseline; gap:10px; }
+  .load-head h3 { margin:0; font-size:16px; }
+  .load-head .sub { color:var(--dim); font-size:12px; letter-spacing:.06em; }
+  .load-src { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; }
+  .drop, .t3kbtn { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; min-height:128px; padding:16px; border-radius:12px; text-align:center; cursor:pointer; text-decoration:none; color:var(--text); transition:border-color .15s, background .15s; }
+  .drop { border:1.5px dashed #3a3e4a; background:var(--panel2); color:var(--dim); }
+  .drop:hover, .drop.over, .drop:focus-within { border-color:var(--accent); color:var(--accent2); background:#221f33; }
+  .drop.has { border-style:solid; border-color:var(--accent); color:var(--accent2); }
+  .drop .t, .t3kbtn .t { color:var(--text); font-size:15px; }
+  .drop .s, .t3kbtn .s { font-size:12px; color:var(--dim); max-width:32ch; overflow-wrap:anywhere; }
+  .t3kbtn { border:1px solid var(--line); background:linear-gradient(160deg, #1f2230, #191b22); }
+  .t3kbtn:hover, .t3kbtn:focus-visible { border-color:var(--accent); }
+  .t3kbtn .logo { background:#fff; border-radius:7px; padding:6px 12px; display:inline-flex; }
+  .t3kbtn .logo img { height:22px; display:block; }
+  .t3kbtn .pw { font-size:11px; color:var(--dim); opacity:.8; }
+  .sr { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+  .load-go { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
+  .field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--dim); flex:1 1 220px; }
+  .field.name { flex:0 1 200px; }
+  .field select, .field input { padding:9px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); color:var(--text); font-size:14px; }
+  .load-go .go { padding:10px 20px; background:var(--accent); border-color:var(--accent); color:#fff; }
+  .load-go .go:disabled { background:var(--panel2); border-color:var(--line); color:var(--dim); }
+  .load-go .go.armed { background:#c0392b; border-color:#e74c3c; }
+  .load .note { margin:0; color:var(--dim); font-size:12px; }
   .t3k { margin-top:22px; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); display:flex; flex-direction:column; gap:10px; }
   .t3k .row { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; }
   .t3k h3 { margin:0; font-size:16px; }
@@ -352,43 +373,59 @@ function editor(b) {
 
 // ---------- IR (CAB) and NAM (AMP) ----------
 const LOADERS = {
-  CAB: { kind:"ir", field:"wav", fmt:"ir", ext:/\.wav$/i, accept:".wav,audio/wav", what:"IR", place:"gabinete",
-    title:"Cargar IR (.wav)", find:"Buscar IR en TONE3000",
-    help:"El IR reemplaza el gabinete que elijas y queda guardado en la pedalera. WAV mono; si no es de 44.1 kHz (por ejemplo 48 kHz) se convierte, y si dura más de 2048 muestras (46 ms) se recorta." },
-  AMP: { kind:"nam", field:"nam", fmt:"nam", ext:/\.nam$/i, accept:".nam", what:"NAM", place:"ampli",
-    title:"Cargar NAM (.nam)", find:"Buscar NAM en TONE3000",
-    help:"El modelo NAM reemplaza el ampli que elijas y queda guardado en la pedalera, como “A2 Lite” en M-EFCS. Solo NAM A2 (el formato estándar de TONE3000); los A1 no los acepta la pedalera." },
+  CAB: { kind:"ir", field:"wav", fmt:"ir", ext:/\.wav$/i, accept:".wav,audio/wav", what:"IR", place:"gabinete", file:".wav",
+    title:"Cargar tu propio IR",
+    help:"Reemplaza el gabinete elegido y queda guardado en la pedalera. WAV mono; si no es de 44.1 kHz se convierte, y si dura más de 46 ms se recorta." },
+  AMP: { kind:"nam", field:"nam", fmt:"nam", ext:/\.nam$/i, accept:".nam", what:"NAM", place:"ampli", file:".nam",
+    title:"Cargar tu propio NAM",
+    help:"Reemplaza el ampli elegido y queda guardado en la pedalera, como “A2 Lite” en M-EFCS. Solo NAM A2 (el estándar de TONE3000); los A1 no funcionan." },
 };
 const loading = { CAB:{ file:null, name:"", target:57 }, AMP:{ file:null, name:"", target:88 } };  // kept across the 3 s re-render
+const UPLOAD_ICON = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>`;
 function loadPanel(block) {
   const L = LOADERS[block], my = loading[block];
-  const box = document.createElement("div"); box.className = "ir";
-  box.innerHTML = `<h3></h3><p class="help"></p>
-    <select class="model"></select>
-    <input type="file"><span class="sub"></span>
-    <input type="text" maxlength="13" placeholder="Nombre (13 letras)" spellcheck="false">
-    <button class="btn primary" disabled></button>
-    <p>¿No tienes el archivo? <a class="btn find"></a>
-      <a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener">Powered by <img src="/tone3000.svg" alt="TONE3000"></a></p>`;
-  box.querySelector("h3").textContent = L.title; box.querySelector(".help").textContent = L.help;
-  const find = box.querySelector(".find"); find.href = `/tone3000/login?format=${L.fmt}`; find.textContent = L.find;
-  const [target, file, name, btn] = box.querySelectorAll("select, input[type=file], input[type=text], button");
+  const box = document.createElement("section"); box.className = "load";
+  box.innerHTML = `<div class="load-head"><h3></h3><span class="sub"></span></div>
+    <div class="load-src">
+      <label class="drop">${UPLOAD_ICON}<input type="file" class="sr"><b class="t">Desde tu PC</b><span class="s"></span></label>
+      <a class="t3kbtn"><span class="logo"><img src="/tone3000.svg" alt="TONE3000"></span><b class="t">Buscar en TONE3000</b><span class="s">Elige un tono allá y regresas aquí</span><span class="pw">Powered by TONE3000</span></a>
+    </div>
+    <div class="load-go">
+      <label class="field"><span>Guardar en</span><select class="model"></select></label>
+      <label class="field name"><span>Nombre en la pedalera</span><input type="text" maxlength="13" placeholder="13 letras máximo" spellcheck="false"></label>
+      <button class="btn primary go" disabled></button>
+    </div>
+    <p class="note"></p>`;
+  box.querySelector("h3").textContent = L.title; box.querySelector(".load-head .sub").textContent = `${L.what} · ${block}`;
+  box.querySelector(".note").textContent = L.help;
+  const find = box.querySelector(".t3kbtn"); find.href = `/tone3000/login?format=${L.fmt}`;
+  const drop = box.querySelector(".drop"), hint = drop.querySelector(".s");
+  const target = box.querySelector("select"), file = box.querySelector("input[type=file]");
+  const name = box.querySelector("input[type=text]"), btn = box.querySelector("button.go");
   target.setAttribute("aria-label", `${L.place} que se reemplaza`); file.accept = L.accept;
-  file.setAttribute("aria-label", `Archivo ${L.what}`); name.setAttribute("aria-label", `Nombre del ${L.what}`);
-  (models[block] || []).forEach((n, i) => target.add(new Option(`Reemplazar #${i + 1}. ${n}`, i)));
+  file.setAttribute("aria-label", `Archivo ${L.what} (${L.file})`); name.setAttribute("aria-label", `Nombre del ${L.what}`);
+  (models[block] || []).forEach((n, i) => target.add(new Option(`#${i + 1} · ${n}`, i)));
   target.value = my.target;
-  const chosen = box.querySelector(".sub");
   const label = () => `Cargar en #${my.target + 1}`;
-  const ready = () => { btn.disabled = !my.file; btn.textContent = label(); chosen.textContent = my.file ? my.file.name + " (clic para cambiar)" : ""; file.hidden = !!my.file; };
-  chosen.style.cursor = "pointer"; chosen.onclick = () => { my.file = null; file.value = ""; ready(); };
+  const ready = () => {
+    btn.disabled = !my.file; btn.textContent = label();
+    drop.classList.toggle("has", !!my.file);
+    hint.textContent = my.file ? `${my.file.name} · clic para cambiar` : `Arrastra aquí tu archivo ${L.file} o haz clic para elegirlo`;
+  };
+  const take = f => {
+    if (!f) return;
+    if (!L.ext.test(f.name)) { toast(`Ese archivo no es ${L.file}`, true); return; }
+    my.file = f;
+    if (!name.value) my.name = name.value = f.name.replace(L.ext, "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, 13);
+    ready();
+  };
   name.value = my.name; ready();
   name.oninput = () => { my.name = name.value; };
   target.onchange = () => { my.target = +target.value; btn.classList.remove("armed"); ready(); };
-  file.onchange = () => {
-    my.file = file.files[0] || null;
-    if (my.file && !name.value) my.name = name.value = my.file.name.replace(L.ext, "").replace(/[^\x20-\x7e]/g, "").slice(0, 13);
-    ready();
-  };
+  file.onchange = () => take(file.files[0]);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); };
   for (const el of [target, file, name]) { el.onfocus = () => interacting = true; el.onblur = () => interacting = false; }
   btn.onclick = async () => {
     if (!btn.classList.contains("armed")) {
