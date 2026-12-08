@@ -109,3 +109,12 @@ def test_install_launcher_writes_the_menu_entry_and_icon(tmp_path: Path) -> None
     assert f"Exec={Path(sys.executable).parent / 'openvave'} ui --usb --open --port 8765" in text
     icon = Path(next(line[5:] for line in text.splitlines() if line.startswith("Icon=")))
     assert icon.read_bytes().startswith(b"<svg") and "Terminal=false" in text
+
+
+def test_launcher_matches_the_app_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # COSMIC shows a grey square unless the window's app id is the entry's StartupWMClass
+    monkeypatch.setattr(tank_pro_ui.shutil, "which", lambda name: f"/usr/bin/{name}")
+    text = tank_pro_ui.install_launcher(8765, home=tmp_path).read_text()
+    assert "StartupWMClass=chrome-127.0.0.1__-Default\n" in text
+    monkeypatch.setattr(tank_pro_ui.shutil, "which", lambda name: None)
+    assert "StartupWMClass" not in tank_pro_ui.install_launcher(8765, home=tmp_path).read_text()
