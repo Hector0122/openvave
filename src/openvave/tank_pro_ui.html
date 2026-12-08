@@ -98,6 +98,19 @@
   .card .n { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .card .d { color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .empty { color:var(--dim); padding:30px 0; text-align:center; }
+  .cardwrap { position:relative; display:grid; }
+  .cardwrap .card { padding-right:40px; }
+  .card.picked { border-color:var(--accent2); border-style:dashed; background:var(--panel2); }
+  .mv { position:absolute; top:50%; right:8px; transform:translateY(-50%); width:28px; height:28px; border-radius:7px; border:1px solid var(--line); background:var(--panel2); color:var(--dim); padding:0; }
+  .mv:hover, .mv:focus-visible { color:var(--text); border-color:var(--accent); }
+  .orgbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:12px 14px; margin-bottom:14px; border:1px solid var(--accent); border-radius:10px; background:var(--panel2); }
+  .orgbar .what { flex:1 1 260px; }
+  .orgbar .note { color:var(--dim); font-size:12px; flex-basis:100%; }
+  .backups { margin-bottom:16px; padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  .backups h3 { margin:0 0 6px; font-size:15px; }
+  .backups .row { display:flex; gap:12px; align-items:center; padding:6px 0; border-top:1px solid var(--line); }
+  .backups .row .when { color:var(--dim); font-size:12px; min-width:130px; }
+  .backups .row .who { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line); padding:10px 16px; border-radius:10px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
   .toast.show { opacity:1; }
   .toast.err { border-color:var(--err); }
@@ -141,8 +154,12 @@
   <div class="tools">
     <input id="filter" type="search" placeholder="Buscar por nombre, amplificador o gabinete…" aria-label="Buscar presets">
     <button id="reload" class="btn">Volver a leer</button>
+    <button id="showbackups" class="btn" aria-expanded="false">Respaldos</button>
     <span id="lstatus" class="conn"></span>
   </div>
+  <div id="backups" class="backups" hidden></div>
+  <div id="org" class="orgbar" hidden aria-live="polite"></div>
+  <p class="hint" style="margin:0 0 12px">Toca un preset para cargarlo. Con <b>⇄</b> lo eliges para copiarlo a otro lugar o intercambiarlo con otro.</p>
   <div id="grid" class="grid"></div>
 </section>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -488,10 +505,76 @@ function renderPresets() {
     c.innerHTML = `<span class="s"></span><span class="n"></span><span class="d"></span>`;
     c.querySelector(".s").textContent = p.slot; c.querySelector(".n").textContent = p.name;
     c.querySelector(".d").textContent = p.on.includes("AMP") ? p.amp : p.on.join(" · ") || "todo apagado";
-    c.title = `Cargar ${p.slot} en la pedalera`;
-    c.onclick = async () => { await refresh({ kind:"load", index:p.index }); toast(`Cargado ${p.slot} · ${p.name}`); renderPresets(); };
-    return c;
+    c.classList.toggle("picked", !!pick && (pick.index === p.index || target?.index === p.index));
+    c.title = pick ? (pick.index === p.index ? "Cancelar" : `Elegir ${p.slot} como destino`) : `Cargar ${p.slot} en la pedalera`;
+    c.onclick = async () => {
+      if (pick) { if (pick.index === p.index) setPick(null); else { target = p; renderPresets(); } return; }
+      await refresh({ kind:"load", index:p.index }); toast(`Cargado ${p.slot} · ${p.name}`); renderPresets();
+    };
+    const mv = document.createElement("button"); mv.className = "mv"; mv.textContent = "⇄";
+    mv.title = `Copiar o intercambiar ${p.slot}`; mv.setAttribute("aria-label", mv.title);
+    mv.onclick = () => setPick(pick?.index === p.index ? null : p);
+    const wrap = document.createElement("div"); wrap.className = "cardwrap"; wrap.append(c, mv);
+    return wrap;
   }));
+  orgBar();
+}
+
+// ---------- organize: copy / swap, undo from backups ----------
+let pick = null, target = null;  // the preset chosen with ⇄ and the one it goes to
+function setPick(p) { pick = p; target = null; renderPresets(); }
+const presetLabel = p => `${p.slot} «${p.name}»`;
+function orgBar() {
+  const bar = $("org"); bar.hidden = !pick; bar.replaceChildren();
+  if (!pick) return;
+  const what = document.createElement("span"); what.className = "what";
+  const cancel = document.createElement("button"); cancel.className = "btn"; cancel.textContent = "Cancelar"; cancel.onclick = () => setPick(null);
+  if (!target) { what.textContent = `Elegiste ${presetLabel(pick)}. Toca el preset de destino.`; bar.append(what, cancel); return; }
+  what.textContent = `${presetLabel(pick)} → ${presetLabel(target)}`;
+  const copy = document.createElement("button"); copy.className = "btn primary"; copy.textContent = `Copiar ${pick.slot} en ${target.slot}`;
+  const swap = document.createElement("button"); swap.className = "btn"; swap.textContent = `Intercambiar ${pick.slot} ↔ ${target.slot}`;
+  copy.onclick = () => organize("copy", pick, target); swap.onclick = () => organize("swap", pick, target);
+  const note = document.createElement("span"); note.className = "note";
+  note.textContent = `Copiar reemplaza ${target.slot}. Antes se guarda un respaldo de lo que se reemplaza; lo regresas desde “Respaldos”.`;
+  bar.append(what, copy, swap, cancel, note);
+}
+async function organize(kind, a, b) {
+  for (const bt of $("org").querySelectorAll("button")) bt.disabled = true;
+  await refresh({ kind, from:a.index, to:b.index });
+  if (!$("dot").classList.contains("ok")) { orgBar(); return; }
+  presets[b.index] = { ...a, index:b.index, slot:b.slot };
+  if (kind === "swap") presets[a.index] = { ...b, index:a.index, slot:a.slot };
+  pick = target = null; renderPresets();
+  toast(kind === "copy" ? `${a.slot} copiado en ${b.slot}.` : `${a.slot} y ${b.slot} intercambiados.`);
+  if (!$("backups").hidden) showBackups();
+}
+$("showbackups").onclick = () => {
+  const open = $("backups").hidden; $("backups").hidden = !open; $("showbackups").setAttribute("aria-expanded", open);
+  if (open) showBackups();
+};
+async function showBackups() {
+  const box = $("backups"); box.innerHTML = "<h3>Respaldos</h3><p class='hint' style='margin:0 0 6px'>Lo que había en cada lugar antes de guardar, copiar, intercambiar o regresar. Regresarlo también deja respaldo de lo actual.</p>";
+  let rows;
+  try { rows = await api("/api/backups"); } catch (e) { box.append("No se pudieron leer: " + e.message); return; }
+  if (!rows.length) { box.append("Todavía no hay respaldos."); return; }
+  for (const r of rows) {
+    const row = document.createElement("div"); row.className = "row";
+    const when = document.createElement("span"); when.className = "when"; when.textContent = new Date(r.at * 1000).toLocaleString("es-MX", { dateStyle:"short", timeStyle:"short" });
+    const who = document.createElement("span"); who.className = "who"; who.textContent = `${r.slot} · ${r.name}`;
+    const bt = document.createElement("button"); bt.className = "btn"; bt.textContent = `Regresar a ${r.slot}`;
+    bt.onclick = async () => {
+      if (!bt.classList.contains("armed")) {
+        bt.classList.add("armed"); bt.textContent = `¿Reemplazar lo que hay en ${r.slot}? Sí`;
+        bt.timer = setTimeout(() => { bt.classList.remove("armed"); bt.textContent = `Regresar a ${r.slot}`; }, 5000); return;
+      }
+      clearTimeout(bt.timer); bt.disabled = true; bt.textContent = "Regresando…";
+      await refresh({ kind:"restore", file:r.file });
+      if (!$("dot").classList.contains("ok")) { bt.disabled = false; bt.textContent = `Regresar a ${r.slot}`; bt.classList.remove("armed"); return; }
+      toast(`${r.slot} regresó a «${r.name}».`);
+      await loadPresets(); showBackups();
+    };
+    row.append(when, who, bt); box.append(row);
+  }
 }
 
 // ---------- updates ----------

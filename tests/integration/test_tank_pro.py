@@ -299,6 +299,52 @@ def test_ui_save_renames_stores_commits_and_keeps_the_old_slot(
 
 
 @posix
+def test_ui_copies_swaps_and_restores_stored_presets_with_backups(
+    pedal: Pedal, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openvave import tank_pro_ui
+
+    monkeypatch.setenv("OPENVAVE_BACKUP_DIR", str(tmp_path))
+
+    def names() -> list[bytes]:
+        return [
+            pedal.stored[i * PRESET_SIZE : i * PRESET_SIZE + 20].rstrip(b"\0")
+            for i in range(PRESET_COUNT)
+        ]
+
+    original = names()
+    pedal.current[160] = 33  # an unsaved edit of the current preset (index 4, "2A")
+    # copy 30D over 30C: only 30C changes, the current preset keeps its edit
+    tank_pro_ui.handle(TankPro.connect_usb, {"kind": "copy", "from": 119, "to": 118})
+    assert names()[118] == b"P119" and names()[119] == b"P119"
+    assert [n for i, n in enumerate(names()) if i != 118] == [
+        n for i, n in enumerate(original) if i != 118
+    ]
+    assert pedal.current[160] == 33 and pedal.commits == 1
+    # swap 1A and the current slot 2A: both change, and the pedal reloads 2A (now P0)
+    shown = tank_pro_ui.handle(TankPro.connect_usb, {"kind": "swap", "from": 0, "to": 4})
+    assert names()[0] == b"P4" and names()[4] == b"P0" and shown["name"] == "P0"
+    assert pedal.commits == 3
+    # every overwritten slot was backed up first, newest first in the list
+    rows = tank_pro_ui.backups_json()
+    assert [(r["slot"], r["name"]) for r in rows] == [("1A", "P0"), ("2A", "P4"), ("30C", "P118")]
+    # undo the copy: 30C comes back, and what it held before the undo is backed up too
+    old = next(r for r in rows if r["slot"] == "30C")
+    tank_pro_ui.handle(TankPro.connect_usb, {"kind": "restore", "file": old["file"]})
+    assert names()[118] == b"P118" and len(tank_pro_ui.backups_json()) == 4
+    commits, stored = pedal.commits, pedal.stored
+    for bad in (
+        {"kind": "copy", "from": 3, "to": 3},
+        {"kind": "copy", "from": 3, "to": 120},
+        {"kind": "restore", "file": "../tone3000-loaded.jsonl"},
+        {"kind": "restore", "file": "missing.json"},
+    ):
+        with pytest.raises((ValueError, UnsafeCommandError)):
+            tank_pro_ui.handle(TankPro.connect_usb, bad)
+    assert (pedal.commits, pedal.stored) == (commits, stored)
+
+
+@posix
 def test_ui_api_changes_the_pedal_and_shows_it(pedal: Pedal) -> None:
     import urllib.error
     import urllib.request

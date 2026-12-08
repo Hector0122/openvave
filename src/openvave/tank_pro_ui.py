@@ -34,8 +34,10 @@ from typing import Any
 
 from openvave import tone3000
 from openvave.errors import OpenvaveError, UnsafeCommandError
+from openvave.protocol.tank_pro_writes import preset_problem
 from openvave.tank_pro import (
     NAME_TABLES,
+    PRESET_COUNT,
     TankPro,
     blocks,
     chain,
@@ -145,12 +147,76 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
         model = int(change["model"])
         await pedal.load_nam(model, change["buffer"])
         await pedal.set_model("AMP", model)
+    elif kind in ("copy", "swap", "restore"):
+        await _organize(pedal, change)
     elif kind == "chain":
         await pedal.set_chain([str(name) for name in change["order"]])
     elif kind == "volume":
         await pedal.set_volume(int(change["value"]))
     else:
         raise ValueError(f"unknown change {kind!r}")
+
+
+async def _organize(pedal: TankPro, change: dict[str, Any]) -> None:
+    """Copy a stored preset over another, swap two, or put a backed-up one back. Every slot
+    written is backed up first; the pedal reloads its current slot if that one changed."""
+    kind = change["kind"]
+    if kind == "restore":
+        old = _backup(str(change["file"]))
+        writes = {int(old["index"]): bytes.fromhex(old["raw"])}
+    else:
+        a, b = int(change["from"]), int(change["to"])
+        if a == b:
+            raise ValueError("choose two different presets")
+        first = await pedal.read_stored(a)
+        writes = {b: first} if kind == "copy" else {b: first, a: await pedal.read_stored(b)}
+    for index, data in writes.items():
+        problem = preset_problem(data)
+        if problem:
+            raise ValueError(problem)
+        _keep(index, await pedal.read_stored(index))
+        await pedal.store_preset(index, data)
+    current = (await pedal.global_block())[1]
+    if current in writes:
+        await pedal.load_preset(current)
+
+
+def _slots_folder() -> Path:
+    from openvave.cli.files import default_backup_dir
+
+    return default_backup_dir() / "tankpro-slots"
+
+
+def backups_json(limit: int = 60) -> list[dict[str, Any]]:
+    """The newest slot backups (taken before each save, copy, swap or restore)."""
+    folder = _slots_folder()
+    rows = []
+    for path in sorted(folder.glob("*.json"), reverse=True)[:limit]:
+        try:
+            doc = json.loads(path.read_text())
+            rows.append(
+                {
+                    "file": path.name,
+                    "slot": doc["slot"],
+                    "index": doc["index"],
+                    "name": doc["name"],
+                    "at": path.stat().st_mtime,
+                }
+            )
+        except (OSError, ValueError, KeyError):
+            continue  # not one of ours
+    return rows
+
+
+def _backup(file: str) -> dict[str, Any]:
+    """A backup by file name, only from the backups folder."""
+    path = _slots_folder() / file
+    if not re.fullmatch(r"[\w-]+\.json", file) or not path.is_file():
+        raise ValueError("unknown backup")
+    doc = json.loads(path.read_text())
+    if not 0 <= int(doc["index"]) < PRESET_COUNT:
+        raise ValueError("unknown backup")
+    return dict(doc)
 
 
 def _block(change: dict[str, Any]) -> str:
@@ -162,11 +228,9 @@ def _block(change: dict[str, Any]) -> str:
 
 def _keep(index: int, old: bytes) -> Path:
     """Copy of a stored preset about to be overwritten, so a save can be undone by hand."""
-    from openvave.cli.files import default_backup_dir
-
-    folder = default_backup_dir() / "tankpro-slots"
+    folder = _slots_folder()
     folder.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")  # never overwrites an earlier backup
     path = folder / f"{stamp}-{slot_label(index)}.json"
     document = {"slot": slot_label(index), "index": index, "name": preset_name(old)}
     path.write_text(json.dumps({**document, "raw": old.hex(" ")}, indent=1))
@@ -291,6 +355,8 @@ def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
                 self._answer(lambda: models_json(connect))
             elif self.path == "/api/update":
                 self._answer(update_status)
+            elif self.path == "/api/backups":
+                self._answer(backups_json)
             elif self.path == "/api/presets":
                 self._answer(lambda: handle_presets(connect))
             elif self.path == "/api/preset":

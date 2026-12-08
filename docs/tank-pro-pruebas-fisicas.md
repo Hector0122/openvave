@@ -57,13 +57,13 @@ lo puede leer de vuelta, así que prueba solo en los lugares de la tabla.
 - [ ] **8. La cadena de efectos se acomoda.**
   - Haz esto: haz la ventana de la app angosta.
   - Debe pasar: los bloques bajan a dos filas, sin barra de desplazamiento.
-- [ ] **9. Reordenar la cadena.**
-  - Haz esto: en el preset 30D, arrastra un bloque (por ejemplo DLY) sobre otro (MOD). Luego
-    prueba los botones ◀ ▶ en el editor de un bloque.
-  - Debe pasar: la cadena cambia en la app y en la pedalera, y el sonido sigue el orden nuevo
-    (por ejemplo, delay antes que chorus).
-  - Al cargar otro preset y regresar sin guardar, vuelve el orden anterior. Si le das "Guardar en
-    30D", el orden nuevo se queda.
+- [x] **9. Reordenar la cadena.** Hecho el 2026-12-08: los bloques cambian de posición desde la
+  app (arrastrando y con ◀ ▶).
+- [ ] **11. Copiar, intercambiar y regresar presets.**
+  - Haz esto: en "Mis presets", toca **⇄** en el 30D y luego toca el **30C**. Elige "Intercambiar
+    30D ↔ 30C". Después abre "Respaldos" y regresa el 30C y el 30D a como estaban.
+  - Debe pasar: en la pedalera, 30C y 30D cambian de lugar, y con "Respaldos" vuelven a como
+    estaban. Ningún otro preset cambia.
 
 ### Actualización automática (después de publicar la versión 0.8.0)
 

@@ -316,12 +316,18 @@ class TankPro:
             if len(raw) > NAME_SIZE:
                 raise ValueError(f"the name is at most {NAME_SIZE} characters")
             data = raw.ljust(NAME_SIZE, b"\0") + data[NAME_SIZE:]
+        await self.store_preset(index, data)
+        await self.load_preset(index)
+        return data
+
+    async def store_preset(self, index: int, data: bytes) -> None:
+        """Write a whole preset into slot ``index`` and make it permanent (the save sequence:
+        store + commit); :class:`ProtocolError` if the read-back differs. The current preset (edit
+        buffer) is not touched."""
         parse_write_reply(await self._link._request(build_store(index, data)))
         parse_write_reply(await self._link._request(build_commit()))
         if await self._read(stored_preset(index)) != data:
             raise ProtocolError("save_mismatch", str(index), "the stored preset differs after save")
-        await self.load_preset(index)
-        return data
 
     async def set_volume(self, volume: int) -> None:
         """Set the current preset's volume, 0–100 (not saved)."""
