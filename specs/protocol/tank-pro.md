@@ -48,7 +48,7 @@ DLY, REV.
 | 22–23 | always 80 (u16 LE) | unknown | — |
 | 24–33 | always 0 | unknown | — |
 | 34–43 | always `00 01 … 09` | unknown; perhaps the order of 10 blocks | hypothesis |
-| 44 + i | u8, 0 off / 1 on | switch of block `i` | confirmed: WAH → 44, AMP → 48, REV → 53, each 0→1, no other byte moved |
+| 44 + i | u8, 0 off / 1 on | switch of block `i` | confirmed: WAH → 44, AMP → 48, DLY → 52, REV → 53, each 0→1, no other byte moved |
 | 54 + i | u8 model number | model of block `i`; changing it leaves the block's knobs unchanged | confirmed: AMP (58) 0→1→3 stepping the model list |
 | 64 + 24·i + 2·k | i16 LE, value as on screen | value `k` (0–11) of block `i`; kept when the model changes | confirmed on AMP (below) |
 | 304–363 | mostly constant; 321, 324 and 327 always repeat byte 58 | unknown | — |
@@ -67,6 +67,16 @@ DLY, REV.
 | AMP | 170 | 5 | Reso | 0–100? | 0→40 |
 | AMP | 172 | 6 | Pres (page 2) | 0–100? | 50→70 |
 | AMP | 174 | 7 | Bright (page 2) | 0–100? | 100→60 |
+| DLY | 256 | 0 | Time, ms (screen shows seconds) | ? | 0.500 s→0.350 s read 500→350 |
+| DLY | 258 | 1 | Fb | 0–100? | screen order only |
+| DLY | 260 | 2 | Mix | 0–100? | 50→70 |
+| DLY | 262 | 3 | Sync | ? | screen order only |
+| DLY | 264 | 4 | S-Bpm | ? | screen order only |
+| REV | 280 | 0 | Decay | 0–100? | 20→40 |
+| REV | 282 | 1 | Mix | 0–100? | screen order only |
+| REV | 284 | 2 | Hpass | 0–100? | screen order only |
+| REV | 286 | 3 | LPass | 0–100? | 80→60 |
+| REV | 288 | 4 | Depth | 0–100? | screen order only |
 
 ### Model numbers seen
 
@@ -75,3 +85,4 @@ DLY, REV.
 | AMP | 0 | CT-RJ20-CL |
 | AMP | 1 | CT-JIM11-OD |
 | AMP | 3 | CT-RAND666-DS |
+| DLY | 0 | Clean |

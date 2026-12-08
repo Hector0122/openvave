@@ -33,6 +33,8 @@ PARAMS_PER_BLOCK = 12
 """Block ``i`` keeps 12 signed 16-bit LE values at ``64 + 24·i``; the model only names them."""
 PARAM_NAMES: dict[str, tuple[str, ...]] = {
     "AMP": ("Gain", "Level", "Bass", "Middle", "Treble", "Reso", "Pres", "Bright"),
+    "DLY": ("Time", "Fb", "Mix", "Sync", "S-Bpm"),
+    "REV": ("Decay", "Mix", "Hpass", "LPass", "Depth"),
 }
 """Names of the leading values of a block, in screen order (only blocks mapped so far)."""
 KIND = "openvave.tank-pro-backup"

@@ -39,3 +39,13 @@ def test_amp_params_are_named_in_screen_order() -> None:
     }  # fmt: skip
     assert block_values(bytes(data), 0)[0] == -5
     assert got[0]["params"] == {}  # WAH not mapped yet
+
+
+def test_dly_and_rev_params() -> None:
+    data = bytearray(PRESET_SIZE)
+    for start, values in ((256, (350, 30, 70, 0, 80)), (280, (40, 30, 80, 60, 40))):
+        for k, value in enumerate(values):
+            data[start + 2 * k : start + 2 * k + 2] = value.to_bytes(2, "little")
+    got = blocks(bytes(data))
+    assert got[8]["params"] == {"Time": 350, "Fb": 30, "Mix": 70, "Sync": 0, "S-Bpm": 80}
+    assert got[9]["params"] == {"Decay": 40, "Mix": 30, "Hpass": 80, "LPass": 60, "Depth": 40}
