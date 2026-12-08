@@ -494,19 +494,45 @@ def serve(port: int, connect: Connect = TankPro.connect_usb) -> HTTPServer:
 APP_ID = "openvave-tank-pro"
 
 
+BROWSERS = (
+    ("google-chrome", "chrome"),
+    ("chromium", "chromium"),
+    ("chromium-browser", "chromium"),
+    ("brave-browser", "brave"),
+)
+"""App-mode browsers to try, in order, with the prefix of their windows' class."""
+
+
+def _browser() -> tuple[str, str] | None:
+    for name, prefix in BROWSERS:
+        path = shutil.which(name)
+        if path:
+            return path, prefix
+    return None
+
+
+def window_class() -> str | None:
+    """The class (Wayland app id) of the app window, so the dock shows the launcher's icon.
+
+    shortcut: only google-chrome was checked on COSMIC (``chrome-127.0.0.1__-Default``: host
+    without port, default profile); the other prefixes follow the same rule untested.
+    """
+    browser = _browser()
+    return None if browser is None else f"{browser[1]}-127.0.0.1__-Default"
+
+
 def open_window(url: str) -> None:
     """Show the page in its own window (Chrome/Chromium app mode), or in the default browser."""
-    for browser in ("google-chrome", "chromium", "chromium-browser", "brave-browser"):
-        path = shutil.which(browser)
-        if path:
-            subprocess.Popen(  # noqa: S603
-                [path, f"--app={url}"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            return
-    webbrowser.open(url)
+    browser = _browser()
+    if browser is None:
+        webbrowser.open(url)
+        return
+    subprocess.Popen(  # noqa: S603
+        [browser[0], f"--app={url}"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
 
 
 def install_launcher(port: int, home: Path | None = None) -> Path:
@@ -531,6 +557,7 @@ def install_launcher(port: int, home: Path | None = None) -> Path:
         f"Icon={icon}\n"
         "Terminal=false\n"
         "Categories=AudioVideo;Audio;\n"
+        + (f"StartupWMClass={wm_class}\n" if (wm_class := window_class()) else "")
     )
     return entry
 
