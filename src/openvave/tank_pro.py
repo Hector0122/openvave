@@ -23,7 +23,11 @@ from openvave.transport import Transport
 PRESET_SIZE = 388
 PRESET_COUNT = 120
 NAME_SIZE = 20
-"""Bytes 0–19 of a preset: ASCII name padded with NUL. Every other byte is unknown."""
+"""Bytes 0–19 of a preset: ASCII name padded with NUL."""
+BLOCKS = ("WAH", "FX1", "FX2", "DS", "AMP", "CAB", "EQ", "MOD", "DLY", "REV")
+"""The 10 effect blocks in panel order: block ``i`` is switched at ``44 + i``, model ``54 + i``."""
+SWITCH_OFFSET = 44
+MODEL_OFFSET = 54
 KIND = "openvave.tank-pro-backup"
 FORMAT_VERSION = 1
 
@@ -49,6 +53,14 @@ def stored_preset(index: int) -> ReadTarget:
 def preset_name(data: bytes) -> str:
     """The name stored in a preset (bytes that are not ASCII are shown as ``\\xNN``)."""
     return data[:NAME_SIZE].split(b"\0", 1)[0].decode("ascii", "backslashreplace")
+
+
+def blocks(data: bytes) -> list[dict[str, Any]]:
+    """Each block's name, on/off switch and model number (confirmed on fw 40, see tank-pro.md)."""
+    return [
+        {"block": name, "on": data[SWITCH_OFFSET + i] == 1, "model": data[MODEL_OFFSET + i]}
+        for i, name in enumerate(BLOCKS)
+    ]
 
 
 @dataclass(frozen=True)

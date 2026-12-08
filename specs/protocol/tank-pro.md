@@ -33,8 +33,13 @@ id but the packed `00 59` marker, and the two bytes before `F7` end the frame's 
 
 ## Preset layout (388 bytes)
 
-Only the name is known. No offset is known to hold the same parameter as on the Tank-G. The
-other rows describe patterns over the 120 presets of one pedal; none was tested by moving a control.
+Rows marked **confirmed** were checked by moving one control on the pedal and reading the current
+preset (type 4 @ `0x10000000`) before and after; only the expected bytes changed. Test preset:
+`USER PRESET 120` (slot 30D), never saved. The other rows describe patterns over the 120 presets of
+one pedal. No offset holds the same parameter as on the Tank-G.
+
+Block order (position `i` = 0…9), as on the panel buttons: WAH, FX1, FX2, DS, AMP, CAB, EQ, MOD,
+DLY, REV.
 
 | Offset | Pattern | Meaning | Confidence |
 |---|---|---|---|
@@ -43,9 +48,17 @@ other rows describe patterns over the 120 presets of one pedal; none was tested 
 | 22–23 | always 80 (u16 LE) | unknown | — |
 | 24–33 | always 0 | unknown | — |
 | 34–43 | always `00 01 … 09` | unknown; perhaps the order of 10 blocks | hypothesis |
-| 44–53 | 10 bytes, each 0 or 1 | unknown; perhaps the 10 block switches | hypothesis |
-| 54–63 | 10 small numbers | unknown; perhaps the model of each block | hypothesis |
+| 44 + i | u8, 0 off / 1 on | switch of block `i` | confirmed: WAH → 44, AMP → 48, REV → 53, each 0→1, no other byte moved |
+| 54 + i | u8 model number | model of block `i`; changing it leaves the block's knobs unchanged | confirmed: AMP (58) 0→1→3 stepping the model list |
 | 64–303 | 10 groups of 12 little-endian 16-bit values, some negative | unknown; perhaps the parameters of each block | hypothesis |
 | 304–363 | mostly constant; 321, 324 and 327 always repeat byte 58 | unknown | — |
 | 364–367 | always ASCII `NGD4` | unknown | — |
 | 368–387 | always 0 | unknown | — |
+
+### Model numbers seen
+
+| Block | Number | Name on screen |
+|---|---|---|
+| AMP | 0 | CT-RJ20-CL |
+| AMP | 1 | CT-JIM11-OD |
+| AMP | 3 | CT-RAND666-DS |
