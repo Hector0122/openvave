@@ -2,7 +2,8 @@
 
 The TANK PRO speaks the Tank-G's frames but stores different data: 120 presets of 388 bytes with
 no image header. Nothing here uses the Tank-G byte map. Writes are limited to the allowlist in
-:mod:`openvave.protocol.tank_pro_writes` (controls of the current preset, preset select, save, IR).
+:mod:`openvave.protocol.tank_pro_writes` (controls of the current preset, preset select, save, IR
+and NAM).
 """
 
 from __future__ import annotations
@@ -37,6 +38,9 @@ from openvave.protocol.tank_pro_writes import (
     build_ir_header,
     build_ir_store,
     build_ir_upload,
+    build_nam_audition,
+    build_nam_store,
+    build_nam_upload,
     build_select,
     build_store,
     ir_buffer,
@@ -286,6 +290,13 @@ class TankPro:
             build_ir_store(model),
         ]
         for frame in frames:
+            parse_write_reply(await self._link._request(frame))
+
+    async def load_nam(self, model: int, buffer: bytes) -> None:
+        """Store a NAM buffer (:func:`openvave.tank_pro_nam.nam_buffer`) as AMP ``model``
+        (0-based; permanent), in M-EFCS's order: the buffer, audition, the buffer again, store."""
+        upload = build_nam_upload(buffer)
+        for frame in [*upload, build_nam_audition(), *upload, build_nam_store(model)]:
             parse_write_reply(await self._link._request(frame))
 
     async def save_current(self, index: int, name: str | None = None) -> bytes:

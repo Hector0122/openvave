@@ -122,3 +122,35 @@ def ir_upload() -> tuple[list[int], list[bytes]]:
     samples = [round(v * 8388607) for v in curve]
     frames = [bytes.fromhex(h) for h in json.loads(IR_UPLOAD.read_text())["frames"]]
     return samples, frames
+
+
+NAM_DIRECT = CAPTURES_DIR / "tankpro-fw40" / "20261208-ble-nam-direct.json"
+
+
+def nam_direct() -> dict[str, Any]:
+    """Layout facts of M-EFCS's "A2 Lite" NAM upload (no third-party weights)."""
+    return dict(json.loads(NAM_DIRECT.read_text()))
+
+
+def lite_nam(weights: list[float]) -> dict[str, Any]:
+    """A ``.nam`` A2 file shaped like TONE3000's (small submodel: the 3-channel WaveNet the
+    TANK PRO runs) with the given 1871 weights; the big submodel is left empty."""
+    kernels = [6] * 14 + [15, 15] + [6] * 7
+    dilations = [1, 3, 7, 17, 41, 101, 239] * 2 + [1, 13] + [1, 3, 7, 17, 41, 101, 239]
+    layers = {
+        "input_size": 1,
+        "condition_size": 1,
+        "head": {"out_channels": 1, "kernel_size": 16, "bias": True},
+        "channels": 3,
+        "bottleneck": 3,
+        "kernel_sizes": kernels,
+        "dilations": dilations,
+        "activation": [{"type": "LeakyReLU", "negative_slope": 0.01}] * 23,
+    }
+    small = {"architecture": "WaveNet", "config": {"layers": [layers]}, "weights": weights}
+    return {
+        "version": "0.7.0",
+        "architecture": "SlimmableContainer",
+        "sample_rate": 48000,
+        "config": {"submodels": [{"max_value": 0.5, "model": small}, {"max_value": 1.0}]},
+    }

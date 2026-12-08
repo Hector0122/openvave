@@ -44,6 +44,7 @@ from openvave.tank_pro import (
     read_ir_wav,
 )
 from openvave.tank_pro_models import BLOCKS, model_names
+from openvave.tank_pro_nam import nam_buffer
 
 Connect = Callable[[], TankPro]
 
@@ -140,6 +141,10 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
         samples = change.get("samples") or read_ir_wav(base64.b64decode(change["wav"]))
         await pedal.load_ir(model, str(change["name"]), samples)
         await pedal.set_model("CAB", model)  # so it sounds now in the current preset
+    elif kind == "nam":
+        model = int(change["model"])
+        await pedal.load_nam(model, change["buffer"])
+        await pedal.set_model("AMP", model)
     elif kind == "volume":
         await pedal.set_volume(int(change["value"]))
     else:
@@ -175,20 +180,39 @@ def ir_name(text: str) -> str:
     return "".join(c for c in plain if c.isascii() and c.isprintable()).strip()[:13]
 
 
+def _nam_change(change: dict[str, Any], data: bytes) -> dict[str, Any]:
+    """A ``nam`` change with the pedal's buffer built from the ``.nam`` file ``data``."""
+    try:
+        nam = json.loads(data)
+    except ValueError as err:
+        raise ValueError("not a .nam file (it is not JSON)") from err
+    if not isinstance(nam, dict):
+        raise ValueError("not a .nam file")
+    name = str(change["name"])
+    return {"kind": "nam", "model": int(change["model"]), "buffer": nam_buffer(nam, name)}
+
+
 def _from_tone3000(change: dict[str, Any]) -> dict[str, Any]:
-    """Turn a ``t3k_ir`` change into an ``ir`` one: download the chosen file (before the USB
-    session opens) and note its creator and license."""
+    """Turn a ``t3k_ir`` / ``t3k_nam`` change into an ``ir`` / ``nam`` one: download the chosen
+    file (before the USB session opens) and note its creator and license."""
     tone = tone3000.tone_with_models(ACCOUNT, int(change["tone_id"]))
     chosen = next((m for m in tone["models"] if m["id"] == int(change["model_id"])), None)
     if chosen is None:
         raise ValueError("that file is not part of the tone")
-    samples = read_ir_wav(ACCOUNT.download(chosen["url"]))
+    data = ACCOUNT.download(chosen["url"])
     name = ir_name(str(change.get("name") or chosen["name"] or tone["title"])) or "TONE3000"
+    nam = change["kind"] == "t3k_nam"
+    model = int(change["model"])
+    loaded = (
+        _nam_change({"model": model, "name": name}, data)
+        if nam
+        else {"kind": "ir", "model": model, "name": name, "samples": read_ir_wav(data)}
+    )
     from openvave.cli.files import default_backup_dir
 
     tone3000.keep_attribution(
         {
-            "cab": int(change["model"]) + 1,
+            ("amp" if nam else "cab"): model + 1,
             "name": name,
             "tone": tone["title"],
             "file": chosen["name"],
@@ -198,13 +222,15 @@ def _from_tone3000(change: dict[str, Any]) -> dict[str, Any]:
         },
         default_backup_dir(),
     )
-    return {"kind": "ir", "model": int(change["model"]), "name": name, "samples": samples}
+    return loaded
 
 
 def handle(connect: Connect, change: dict[str, Any] | None) -> dict[str, Any]:
     """Apply ``change`` (if any) and return the preset read back afterwards."""
-    if change is not None and change.get("kind") == "t3k_ir":
+    if change is not None and change.get("kind") in ("t3k_ir", "t3k_nam"):
         change = _from_tone3000(change)
+    elif change is not None and change.get("kind") == "nam" and "buffer" not in change:
+        change = _nam_change(change, base64.b64decode(change["nam"]))
 
     async def run() -> tuple[bytes, bytes]:
         async with connect() as pedal:

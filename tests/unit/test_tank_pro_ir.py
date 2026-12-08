@@ -78,7 +78,7 @@ def test_store_numbering_matches_both_captured_slots() -> None:
     [
         _frame(0xD0000000, b"\x00", IR_KIND),  # device info region
         _frame(0xF0000000, b"", IR_KIND),  # a bare commit, type 5
-        _frame(0xA0000000, b"\x01", IR_KIND),  # audition with another value
+        _frame(0xA0000000, b"\x03", IR_KIND),  # audition with another value (01 is NAM's)
         _frame(5, b"\x00" * 10, IR_KIND),  # not on a chunk boundary
         _frame(0, b"XYZ\0" + bytes(1011), IR_KIND),  # first chunk without the CAB header
         _frame(0, b"XYZ\0" + bytes(16), IR_KIND),  # header without CAB

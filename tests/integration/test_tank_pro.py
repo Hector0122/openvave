@@ -34,7 +34,14 @@ from openvave.session import TankG
 from openvave.tank_pro import PRESET_COUNT, PRESET_SIZE, TankPro, preset_name, stored_preset
 from openvave.transport import usb
 from openvave.transport.fake import FakeTransport
-from tests.support.captures import CAPTURES_DIR, FW96_CONNECT, QUERY, ir_upload, load_capture
+from tests.support.captures import (
+    CAPTURES_DIR,
+    FW96_CONNECT,
+    QUERY,
+    ir_upload,
+    lite_nam,
+    load_capture,
+)
 
 CAP = load_capture(CAPTURES_DIR / "tankpro-fw40" / "20261208-usb-reads.jsonl")
 NAK = bytes.fromhex("00 59 00 01 00 00 01 fe")
@@ -63,7 +70,7 @@ class Pedal:
         self.current = bytearray(_named(b"EDITED"))
         self.commits = 0
         self.ir_frames: list[bytes] = []
-        self.ir = bytearray(6164)
+        self.ir = bytearray(7836)  # the type-5 buffer: an IR (6164 bytes) or a NAM (7836)
         self.names = {  # type-5 model name tables, 14 bytes per name
             0x80000000: b"".join(b"CAB%d" % i + bytes(14 - len(b"CAB%d" % i)) for i in range(90)),
             0x90000000: bytes(90 * 14),
@@ -80,11 +87,13 @@ class Pedal:
             self.ir_frames.append(frame)
             if address < len(self.ir):
                 self.ir[address : address + length] = body[8:]
-            elif address >= 0xF0000100:  # the store names the CAB after the IR
-                at = (address - 0xF0000100) * 14
-                table = bytearray(self.names[0x80000000])
+            elif address >= 0xF0000000:  # the store names the CAB / AMP after the IR / NAM
+                cab = address >= 0xF0000100
+                base = 0x80000000 if cab else 0x90000000
+                at = (address - (0xF0000100 if cab else 0xF0000000)) * 14
+                table = bytearray(self.names[base])
                 table[at : at + 14] = self.ir[4:18]
-                self.names[0x80000000] = bytes(table)
+                self.names[base] = bytes(table)
             return ACK
         if frame[2] == 0x23 and body[0] == 5:
             base = address & 0xFFF00000
@@ -385,6 +394,95 @@ def test_ui_loads_an_ir_into_cab_58_and_selects_it(pedal: Pedal) -> None:
     for bad in ({**change, "model": 90}, {**change, "name": "ñ"}, {**change, "wav": "AAAA"}):
         with pytest.raises((ValueError, UnsafeCommandError)):
             tank_pro_ui.handle(TankPro.connect_usb, bad)
+    assert pedal.ir_frames == []
+
+
+@posix
+def test_ui_loads_a_nam_into_amp_89_and_selects_it(pedal: Pedal) -> None:
+    import base64
+
+    from openvave import tank_pro_ui
+    from openvave.tank_pro_nam import WEIGHTS, nam_buffer
+
+    nam = lite_nam([((k * 37) % 101 - 50) / 5000 for k in range(WEIGHTS)])
+    file = base64.b64encode(json.dumps(nam).encode()).decode()
+    change = {"kind": "nam", "model": 88, "name": "Boss SD-1 L-1", "nam": file}
+    shown = tank_pro_ui.handle(TankPro.connect_usb, change)
+    upload = tank_pro_writes.build_nam_upload(nam_buffer(nam, "Boss SD-1 L-1"))
+    expected = [*upload, tank_pro_writes.build_nam_audition(), *upload]
+    assert pedal.ir_frames == [*expected, tank_pro_writes.build_nam_store(88)]  # M-EFCS's order
+    assert pedal.current[54 + 4] == 88  # the current preset now uses AMP #89
+    assert next(b for b in shown["blocks"] if b["block"] == "AMP")["model"] == 88
+    assert tank_pro_ui.models_json(TankPro.connect_usb)["AMP"][88] == "Boss SD-1 L-1"
+    pedal.ir_frames.clear()
+    a1 = base64.b64encode(json.dumps({**nam, "architecture": "WaveNet"}).encode()).decode()
+    for bad in (
+        {**change, "model": 90},
+        {**change, "name": "ñ"},
+        {**change, "nam": "AAAA"},
+        {**change, "nam": a1},
+        {**change, "buffer": "NAM"},
+    ):
+        with pytest.raises((ValueError, UnsafeCommandError)):
+            tank_pro_ui.handle(TankPro.connect_usb, bad)
+    assert pedal.ir_frames == []
+
+
+@posix
+def test_tone3000_loads_an_a2_nam_into_an_amp(
+    pedal: Pedal, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openvave import tank_pro_ui, tone3000
+    from openvave.tank_pro_nam import WEIGHTS
+
+    nam = json.dumps(lite_nam([0.001] * WEIGHTS)).encode()
+
+    def fake(method: str, url: str, form: dict[str, str] | None, token: str | None) -> bytes:
+        if url.endswith("/tones/9"):
+            user = {"username": "ampguy"}
+            tone = {"id": 9, "title": "SD-1", "user": user, "license": "t3k", "format": "nam"}
+            return json.dumps(tone).encode()
+        if "/models?tone_id=9" in url:
+            files = [
+                {
+                    "id": 1,
+                    "name": "SD-1 A1",
+                    "architecture_version": "1",
+                    "model_url": "https://www.tone3000.com/f/1",
+                },
+                {
+                    "id": 2,
+                    "name": "SD-1 Lite",
+                    "architecture_version": "2",
+                    "model_url": "https://www.tone3000.com/f/2",
+                },
+            ]
+            return json.dumps({"data": files, "total_pages": 1}).encode()
+        if url == "https://www.tone3000.com/f/2":
+            return nam
+        if url == "https://www.tone3000.com/f/1":
+            return json.dumps({"architecture": "WaveNet", "weights": [0.0] * 13802}).encode()
+        raise AssertionError(url)
+
+    (tmp_path / "openvave").mkdir()
+    (tmp_path / "openvave" / "tone3000-token.json").write_text(
+        '{"access_token": "A", "expires_at": 4e9}'
+    )
+    monkeypatch.setenv("OPENVAVE_BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setattr(tank_pro_ui, "ACCOUNT", tone3000.Account(fake, tmp_path / "openvave"))
+    tone = tone3000.tone_with_models(tank_pro_ui.ACCOUNT, 9)
+    assert tone["format"] == "nam" and [m["architecture"] for m in tone["models"]] == ["1", "2"]
+    change = {"kind": "t3k_nam", "model": 88, "tone_id": 9, "model_id": 2}
+    shown = tank_pro_ui.handle(TankPro.connect_usb, change)
+    assert pedal.ir_frames[-1] == tank_pro_writes.build_nam_store(88)
+    assert pedal.ir_frames[0][14:32] == b"NAM\0SD-1 Lite\0\0\0\0\0"
+    assert next(b for b in shown["blocks"] if b["block"] == "AMP")["model"] == 88
+    (log,) = (tmp_path / "backups").glob("tone3000-loaded.jsonl")
+    entry = json.loads(log.read_text())
+    assert (entry["amp"], entry["creator"], entry["license"]) == (89, "ampguy", "t3k")
+    pedal.ir_frames.clear()
+    with pytest.raises(ValueError, match="A1"):  # the A1 file is refused before any write
+        tank_pro_ui.handle(TankPro.connect_usb, {**change, "model_id": 1})
     assert pedal.ir_frames == []
 
 

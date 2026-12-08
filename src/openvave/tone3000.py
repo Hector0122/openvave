@@ -185,7 +185,13 @@ def tone_with_models(account: Account, tone_id: int) -> dict[str, Any]:
         "url": tone.get("url") or f"{SITE}/tones/{tone['id']}",
         "image": _image(tone.get("images")),
         "models": [
-            {"id": m["id"], "name": m.get("name", ""), "size": m.get("size"), "url": m["model_url"]}
+            {
+                "id": m["id"],
+                "name": m.get("name", ""),
+                "size": m.get("size"),
+                "architecture": m.get("architecture_version"),  # NAM: "1" (A1) or "2" (A2)
+                "url": m["model_url"],
+            }
             for m in models
         ],
     }

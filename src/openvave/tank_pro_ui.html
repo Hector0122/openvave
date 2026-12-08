@@ -39,8 +39,8 @@
 
   /* signal chain */
   .chainbar { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:18px; }
-  .chain { display:flex; gap:6px; overflow-x:auto; padding:4px 2px 8px; flex:1; min-width:0; }
-  .tile { position:relative; flex:0 0 auto; width:96px; padding:10px 8px 8px; border-radius:10px; border:1px solid var(--line); background:var(--panel); text-align:left; }
+  .chain { display:flex; flex-wrap:wrap; gap:6px; padding:4px 2px 8px; flex:1; min-width:0; }  /* wraps instead of scrolling */
+  .tile { position:relative; flex:1 1 84px; min-width:0; padding:10px 8px 8px; border-radius:10px; border:1px solid var(--line); background:var(--panel); text-align:left; }
   .tile + .tile::before { content:""; position:absolute; left:-7px; top:50%; width:6px; height:2px; background:var(--line); }
   .tile.sel { border-color:var(--accent); background:var(--panel2); }
   .tile .led { position:absolute; top:8px; right:8px; width:14px; height:14px; border-radius:50%; border:1px solid var(--line); background:#24262c; padding:0; }
@@ -294,54 +294,66 @@ function editor(b) {
   }
   if (!b.params.length) grid.textContent = "Este modelo no tiene parámetros conocidos todavía.";
   ed.append(head, grid);
-  if (b.block === "CAB") { if (t3k) ed.append(t3kPanel()); ed.append(irPanel()); }
+  if (LOADERS[b.block]) { if (t3k && t3kBlock() === b.block) ed.append(t3kPanel()); ed.append(loadPanel(b.block)); }
 }
 
-// ---------- IR ----------
-let irFile = null, irName = "", irTarget = 57;  // kept across the 3 s re-render; #58 by default
-function irPanel() {
+// ---------- IR (CAB) and NAM (AMP) ----------
+const LOADERS = {
+  CAB: { kind:"ir", field:"wav", fmt:"ir", ext:/\.wav$/i, accept:".wav,audio/wav", what:"IR", place:"gabinete",
+    title:"Cargar IR (.wav)", find:"Buscar IR en TONE3000",
+    help:"El IR reemplaza el gabinete que elijas y queda guardado en la pedalera. WAV mono; si no es de 44.1 kHz (por ejemplo 48 kHz) se convierte, y si dura más de 2048 muestras (46 ms) se recorta." },
+  AMP: { kind:"nam", field:"nam", fmt:"nam", ext:/\.nam$/i, accept:".nam", what:"NAM", place:"ampli",
+    title:"Cargar NAM (.nam)", find:"Buscar NAM en TONE3000",
+    help:"El modelo NAM reemplaza el ampli que elijas y queda guardado en la pedalera, como “A2 Lite” en M-EFCS. Solo NAM A2 (el formato estándar de TONE3000); los A1 no los acepta la pedalera." },
+};
+const loading = { CAB:{ file:null, name:"", target:57 }, AMP:{ file:null, name:"", target:88 } };  // kept across the 3 s re-render
+function loadPanel(block) {
+  const L = LOADERS[block], my = loading[block];
   const box = document.createElement("div"); box.className = "ir";
-  box.innerHTML = `<h3>Cargar IR (.wav)</h3>
-    <p>El IR reemplaza el gabinete que elijas y queda guardado en la pedalera. WAV mono; si no es de 44.1 kHz (por ejemplo 48 kHz) se convierte, y si dura más de 2048 muestras (46 ms) se recorta.</p>
-    <select class="model" aria-label="Gabinete que se reemplaza"></select>
-    <input type="file" accept=".wav,audio/wav" aria-label="Archivo IR"><span class="sub"></span>
-    <input type="text" maxlength="13" placeholder="Nombre (13 letras)" aria-label="Nombre del IR" spellcheck="false">
+  box.innerHTML = `<h3></h3><p class="help"></p>
+    <select class="model"></select>
+    <input type="file"><span class="sub"></span>
+    <input type="text" maxlength="13" placeholder="Nombre (13 letras)" spellcheck="false">
     <button class="btn primary" disabled></button>
-    <p>¿No tienes el archivo? <a class="btn" href="/tone3000/login?format=ir">Buscar IR en TONE3000</a>
+    <p>¿No tienes el archivo? <a class="btn find"></a>
       <a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener">Powered by <img src="/tone3000.svg" alt="TONE3000"></a></p>`;
+  box.querySelector("h3").textContent = L.title; box.querySelector(".help").textContent = L.help;
+  const find = box.querySelector(".find"); find.href = `/tone3000/login?format=${L.fmt}`; find.textContent = L.find;
   const [target, file, name, btn] = box.querySelectorAll("select, input[type=file], input[type=text], button");
-  (models.CAB || []).forEach((n, i) => target.add(new Option(`Reemplazar #${i + 1}. ${n}`, i)));
-  target.value = irTarget;
+  target.setAttribute("aria-label", `${L.place} que se reemplaza`); file.accept = L.accept;
+  file.setAttribute("aria-label", `Archivo ${L.what}`); name.setAttribute("aria-label", `Nombre del ${L.what}`);
+  (models[block] || []).forEach((n, i) => target.add(new Option(`Reemplazar #${i + 1}. ${n}`, i)));
+  target.value = my.target;
   const chosen = box.querySelector(".sub");
-  const label = () => `Cargar en #${irTarget + 1}`;
-  const ready = () => { btn.disabled = !irFile; btn.textContent = label(); chosen.textContent = irFile ? irFile.name + " (clic para cambiar)" : ""; file.hidden = !!irFile; };
-  chosen.style.cursor = "pointer"; chosen.onclick = () => { irFile = null; file.value = ""; ready(); };
-  name.value = irName; ready();
-  name.oninput = () => { irName = name.value; };
-  target.onchange = () => { irTarget = +target.value; btn.classList.remove("armed"); ready(); };
+  const label = () => `Cargar en #${my.target + 1}`;
+  const ready = () => { btn.disabled = !my.file; btn.textContent = label(); chosen.textContent = my.file ? my.file.name + " (clic para cambiar)" : ""; file.hidden = !!my.file; };
+  chosen.style.cursor = "pointer"; chosen.onclick = () => { my.file = null; file.value = ""; ready(); };
+  name.value = my.name; ready();
+  name.oninput = () => { my.name = name.value; };
+  target.onchange = () => { my.target = +target.value; btn.classList.remove("armed"); ready(); };
   file.onchange = () => {
-    irFile = file.files[0] || null;
-    if (irFile && !name.value) irName = name.value = irFile.name.replace(/\.wav$/i, "").replace(/[^\x20-\x7e]/g, "").slice(0, 13);
+    my.file = file.files[0] || null;
+    if (my.file && !name.value) my.name = name.value = my.file.name.replace(L.ext, "").replace(/[^\x20-\x7e]/g, "").slice(0, 13);
     ready();
   };
   for (const el of [target, file, name]) { el.onfocus = () => interacting = true; el.onblur = () => interacting = false; }
   btn.onclick = async () => {
     if (!btn.classList.contains("armed")) {
-      btn.classList.add("armed"); btn.textContent = `¿Reemplazar #${irTarget + 1} (${models.CAB[irTarget]})? Sí`;
+      btn.classList.add("armed"); btn.textContent = `¿Reemplazar #${my.target + 1} (${models[block][my.target]})? Sí`;
       interacting = true;  // no re-render while waiting for the second click
       btn.timer = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = label(); interacting = false; }, 5000); return;
     }
     clearTimeout(btn.timer); btn.classList.remove("armed"); btn.disabled = true; btn.textContent = "Cargando…";
     interacting = false;
-    const bytes = new Uint8Array(await irFile.arrayBuffer());
+    const bytes = new Uint8Array(await my.file.arrayBuffer());
     let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    const named = name.value.trim(), slot = irTarget;
-    await refresh({ kind:"ir", model:slot, name:named, wav:btoa(bin) });
+    const named = name.value.trim(), slot = my.target;
+    await refresh({ kind:L.kind, model:slot, name:named, [L.field]:btoa(bin) });
     if (!$("dot").classList.contains("ok")) return;
     try { models = await api("/api/models"); } catch { /* keeps the old names */ }
-    irFile = null; irName = "";
+    my.file = null; my.name = "";
     render();
-    toast(`IR “${named}” guardado en el gabinete #${slot + 1}; ya suena en este preset.`);
+    toast(`${L.what} “${named}” guardado en el ${L.place} #${slot + 1}; ya suena en este preset.`);
   };
   return box;
 }
@@ -349,46 +361,53 @@ function irPanel() {
 // ---------- TONE3000 ----------
 let t3k = null, t3kFile = null;  // the tone picked on TONE3000 and the chosen file in it
 const LICENSES = { "t3k":"Licencia TONE3000", "cc-by":"CC BY", "cc-by-sa":"CC BY-SA", "cc-by-nc":"CC BY-NC", "cc-by-nc-sa":"CC BY-NC-SA", "cc-by-nd":"CC BY-ND", "cc-by-nc-nd":"CC BY-NC-ND", "cco":"CC0" };
+const t3kBlock = () => t3k.format === "nam" ? "AMP" : "CAB";
+const usable = m => t3k.format !== "nam" || !m.architecture || m.architecture === "2";  // the pedal runs NAM A2 only
 function t3kPanel() {
+  const block = t3kBlock(), L = LOADERS[block], my = loading[block];
   const box = document.createElement("div"); box.className = "t3k";
   box.innerHTML = `<div class="row"><a class="powered" href="https://www.tone3000.com" target="_blank" rel="noopener"><img src="/tone3000.svg" alt="TONE3000"></a></div>
     <h3></h3><div class="meta"></div><div class="files"></div>
-    <div class="row"><select class="model" aria-label="Gabinete que se reemplaza"></select><button class="btn primary"></button><button class="btn">Cancelar</button></div>`;
+    <div class="row"><select class="model"></select><button class="btn primary"></button><button class="btn">Cancelar</button></div>`;
   box.querySelector("h3").textContent = t3k.title;
   const meta = box.querySelector(".meta");
   meta.append(`de ${t3k.creator} · ${LICENSES[t3k.license] || t3k.license} · `);
   const link = document.createElement("a"); link.href = t3k.url; link.target = "_blank"; link.rel = "noopener"; link.textContent = "ver en TONE3000"; meta.append(link);
   const list = box.querySelector(".files");
+  const ok = t3k.models.filter(usable);
   if (!t3k.models.length) list.textContent = "Este tono no tiene archivos.";
-  if (!t3kFile && t3k.models.length) t3kFile = t3k.models[0].id;
+  else if (!ok.length) list.textContent = "Este tono solo tiene NAM A1; la pedalera necesita A2. Busca otro tono.";
+  if (!t3kFile && ok.length) t3kFile = ok[0].id;
   for (const m of t3k.models) {
     const row = document.createElement("label");
     const radio = document.createElement("input"); radio.type = "radio"; radio.name = "t3kfile"; radio.checked = m.id === t3kFile;
+    radio.disabled = !usable(m);
     radio.onchange = () => { t3kFile = m.id; };
-    row.append(radio, m.name || `archivo ${m.id}`); list.append(row);
+    row.append(radio, (m.name || `archivo ${m.id}`) + (usable(m) ? "" : " (A1: la pedalera no lo acepta)")); list.append(row);
   }
   const [target, btn, cancel] = box.querySelectorAll("select, button");
-  (models.CAB || []).forEach((n, i) => target.add(new Option(`Reemplazar #${i + 1}. ${n}`, i)));
-  target.value = irTarget;
-  const label = () => `Cargar en #${irTarget + 1}`;
+  target.setAttribute("aria-label", `${L.place} que se reemplaza`);
+  (models[block] || []).forEach((n, i) => target.add(new Option(`Reemplazar #${i + 1}. ${n}`, i)));
+  target.value = my.target;
+  const label = () => `Cargar en #${my.target + 1}`;
   btn.textContent = label(); btn.disabled = !t3kFile;
   target.onfocus = () => interacting = true; target.onblur = () => interacting = false;
-  target.onchange = () => { irTarget = +target.value; btn.classList.remove("armed"); btn.textContent = label(); };
+  target.onchange = () => { my.target = +target.value; btn.classList.remove("armed"); btn.textContent = label(); };
   cancel.onclick = () => { t3k = null; t3kFile = null; render(); };
   btn.onclick = async () => {
     if (!btn.classList.contains("armed")) {
-      btn.classList.add("armed"); btn.textContent = `¿Reemplazar #${irTarget + 1} (${models.CAB[irTarget]})? Sí`;
+      btn.classList.add("armed"); btn.textContent = `¿Reemplazar #${my.target + 1} (${models[block][my.target]})? Sí`;
       interacting = true;  // no re-render while waiting for the second click
       btn.timer = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = label(); interacting = false; }, 5000); return;
     }
     clearTimeout(btn.timer); btn.classList.remove("armed"); btn.disabled = true; btn.textContent = "Bajando y cargando…";
     interacting = false;
-    const slot = irTarget, title = t3k.title;
-    await refresh({ kind:"t3k_ir", model:slot, tone_id:t3k.id, model_id:t3kFile });
+    const slot = my.target, title = t3k.title;
+    await refresh({ kind:"t3k_" + L.kind, model:slot, tone_id:t3k.id, model_id:t3kFile });
     if (!$("dot").classList.contains("ok")) { btn.disabled = false; btn.textContent = label(); return; }
     try { models = await api("/api/models"); } catch { /* keeps the old names */ }
     t3k = null; t3kFile = null; render();
-    toast(`“${title}” de TONE3000 quedó en el gabinete #${slot + 1}; ya suena en este preset.`);
+    toast(`“${title}” de TONE3000 quedó en el ${L.place} #${slot + 1}; ya suena en este preset.`);
   };
   return box;
 }
@@ -396,8 +415,7 @@ async function openTone3000() {
   const m = location.hash.match(/^#t3k=(\d+)$/);
   if (!m) return;
   history.replaceState(null, "", "/");
-  selected = "CAB";
-  try { t3k = await api("/api/tone3000/tone?id=" + m[1]); t3kFile = null; render(); }
+  try { t3k = await api("/api/tone3000/tone?id=" + m[1]); t3kFile = null; selected = t3kBlock(); render(); }
   catch (e) { toast("No se pudo leer el tono de TONE3000: " + e.message, true); }
 }
 

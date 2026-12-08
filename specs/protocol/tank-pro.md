@@ -191,6 +191,47 @@ same day (file `openvave-prueba-ir.wav`, name `desde la PC`): the pedal showed C
    `0xF0000138` for model 56 in a second upload: the numbering holds).
    Only model 57 is confirmed; openvave refuses the others until a second one is checked.
 
+## NAM load into an AMP model (observed, 2026-12-08)
+
+Captured from M-EFCS on Android over BLE: `captures/tankpro-fw40/20261208-ble-nam-direct.json`.
+M-EFCS has two NAM paths (read in its code with blutter, Dart 3.11.4):
+
+- **"A2 Full (NAN)" / optimized**: the `.nam` file's sha256 goes to `community.m-vave.com/bbs/api`
+  (`namhash`, `uploadnam`), and M-VAVE's server sends back data its own server trained (`AM5`
+  header, other EQ values). That data cannot be worked out from the file, so openvave does not use
+  this path.
+- **"A2 Lite (Original)" / direct**: a local conversion (`nam_a2_lite_exporter.dart`). This is
+  the one openvave reproduces (`openvave.tank_pro_nam`). M-EFCS only offers it from the Import tab
+  ("Load AMX/NAM File to List", then Audition), for an AMP and an A2 file.
+
+The file must be a NAM A2 `SlimmableContainer` whose first (small) submodel is the 3-channel
+WaveNet M-EFCS expects:
+- 23 layers, kernels `6×14, 15, 15, 6×7`;
+- dilations `1 3 7 17 41 101 239` twice, then `1 13`, then `1 3 7 17 41 101 239`;
+- head kernel 16;
+- 1871 weights.
+
+A1 files are refused, as M-EFCS does. Buffer, 7836 bytes, little-endian float32 after the header:
+
+| Bytes | Content |
+|---|---|
+| 0–23 | `NAM\0`, name (13 ASCII + NUL), `64 64 3c 1e 00 00` |
+| 24–59 | 9 fixed EQ values `150 -20 20 425 -15 15 1800 -10 10` |
+| 60–7543 | the 1871 weights; every matrix `[out][in][k]` becomes `[k][in][out]`, vectors unchanged |
+| 7544–7547 | `BEND` |
+| 7548–7835 | warm-up state with silence at the input: the 3 channels entering each of the 23 layers, then the sum of the 23 layers' activations (LeakyReLU 0.01) |
+
+openvave's buffer is byte-identical to M-EFCS's up to `BEND`. In the state, values differ from
+the 5th significant digit at most (M-EFCS adds in another order).
+
+Frames, all type 5, each ACKed:
+1. the buffer at `0` in chunks of 1015 (the last one 731 bytes);
+2. audition, `0xA0000000` = `01`;
+3. the buffer again;
+4. store, `0xF0000000 + model` = `00` (`0xF0000058` for AMP #89).
+
+The pedal then lists the AMP by the buffer's name.
+
 ## Name lists (observed, 2026-12-08)
 
 When it connects, M-EFCS reads these (all answered; data seen after the two IR uploads):

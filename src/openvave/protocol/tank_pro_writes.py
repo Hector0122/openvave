@@ -22,6 +22,12 @@ BLE, ``captures/tankpro-fw40/20261208-ble-ir-upload.json``): the file buffer, ty
 signed 24-bit little-endian samples); audition, type 5 at ``0xA0000000`` = ``02``; the header again
 with the name; then the store, type 5 at ``0xF0000000 + 0x100 + model`` = ``00``.
 
+And loading a NAM model into an AMP model (persistent), as M-EFCS's "A2 Lite" import does
+(``captures/tankpro-fw40/20261208-ble-nam-direct.json``): the 7836-byte buffer of
+:mod:`openvave.tank_pro_nam`, type 5 at ``0`` in chunks of 1015; audition, type 5 at
+``0xA0000000`` = ``01``; the buffer again; then the store, type 5 at ``0xF0000000 + model``
+= ``00``.
+
 Nothing here can write the global block, part of a stored preset or the chain order.
 """
 
@@ -171,24 +177,52 @@ def build_ir_store(model: int) -> bytes:
     return _frame(IR_STORE + model, b"\x00", IR_KIND)
 
 
+NAM_SIZE = 7836
+NAM_NAME_SIZE = 13
+NAM_STORE = 0xF0000000
+NAM_MODELS = range(90)  # every AMP model; 0x58 stored AMP #89 in the capture
+_NAM_END = 7544  # "BEND" after the header, the EQ values and the weights
+
+
+def build_nam_upload(buffer: bytes) -> list[bytes]:
+    """The type-5 frames writing a NAM buffer from :func:`openvave.tank_pro_nam.nam_buffer`."""
+    if (
+        len(buffer) != NAM_SIZE
+        or buffer[:4] != b"NAM\0"
+        or buffer[_NAM_END : _NAM_END + 4] != b"BEND"
+    ):
+        raise UnsafeCommandError("not a NAM buffer")
+    return [_frame(at, buffer[at : at + IR_CHUNK], IR_KIND) for at in range(0, NAM_SIZE, IR_CHUNK)]
+
+
+def build_nam_audition() -> bytes:
+    return _frame(IR_AUDITION, b"\x01", IR_KIND)
+
+
+def build_nam_store(model: int) -> bytes:
+    """The frame storing the uploaded NAM as AMP ``model`` (0-based; permanent)."""
+    if model not in NAM_MODELS:
+        raise UnsafeCommandError(f"AMP model must be 0–{len(NAM_MODELS) - 1}, got {model}")
+    return _frame(NAM_STORE + model, b"\x00", IR_KIND)
+
+
 def _is_ir_write(frame: bytes, address: int) -> bool:
+    """IR and NAM buffers, auditions and stores (all type 5)."""
     length = int.from_bytes(frame[11:14], "little")
-    if len(frame) != 15 + length:
+    if len(frame) != 15 + length or frame != _frame(address, frame[14:-1], IR_KIND):
         return False
     if address == 0 and length == IR_HEADER:
-        return (
-            frame[14:18] == b"CAB\0"
-            and frame[-3:-1] == _IR_TAIL
-            and frame == _frame(0, frame[14:-1], IR_KIND)
-        )
-    if address < IR_SIZE and address % IR_CHUNK == 0:
-        expected = min(IR_CHUNK, IR_SIZE - address)
-        starts_ok = address != 0 or frame[14:18] == b"CAB\0"
-        return length == expected and starts_ok and frame == _frame(address, frame[14:-1], IR_KIND)
-    if frame == build_ir_audition():
+        return frame[14:18] == b"CAB\0" and frame[-3:-1] == _IR_TAIL
+    if address % IR_CHUNK == 0:
+        for magic, size in ((b"CAB\0", IR_SIZE), (b"NAM\0", NAM_SIZE)):
+            fits = address < size and length == min(IR_CHUNK, size - address)
+            if fits and (address != 0 or frame[14:18] == magic):
+                return True
+    if frame in (build_ir_audition(), build_nam_audition()):
         return True
-    store = address - IR_STORE
-    return store in IR_MODELS and frame == build_ir_store(store)
+    if address - IR_STORE in IR_MODELS:
+        return frame == build_ir_store(address - IR_STORE)
+    return address - NAM_STORE in NAM_MODELS and frame == build_nam_store(address - NAM_STORE)
 
 
 def is_allowed_write(frame: bytes) -> bool:
