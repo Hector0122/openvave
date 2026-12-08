@@ -163,7 +163,7 @@
   </div>
   <div id="backups" class="backups" hidden></div>
   <div id="org" class="orgbar" hidden aria-live="polite"></div>
-  <p class="hint" style="margin:0 0 12px">Toca un preset para cargarlo. <b>Arrastra</b> uno sobre otro para intercambiarlos; con <b>Ctrl</b> al soltar lo copias encima. Si te equivocas, toca <b>Deshacer</b> en el aviso. (<b>⇄</b> hace lo mismo con clics.)</p>
+  <p class="hint" style="margin:0 0 12px">Toca un preset para cargarlo. <b>Arrastra</b> uno sobre otro para intercambiarlos; con <b>Ctrl</b> al soltar lo copias encima. Si te equivocas, toca <b>Deshacer</b> en el aviso. Con <b>⇄</b> copias un preset en otro lugar.</p>
   <div id="grid" class="grid"></div>
 </section>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -530,7 +530,7 @@ function renderPresets() {
       if (from && from.index !== p.index && !busy) organize(e.ctrlKey ? "copy" : "swap", from, p);
     };
     const mv = document.createElement("button"); mv.className = "mv"; mv.textContent = "⇄";
-    mv.title = `Copiar o intercambiar ${p.slot}`; mv.setAttribute("aria-label", mv.title);
+    mv.title = `Copiar ${p.slot} en otro lugar`; mv.setAttribute("aria-label", mv.title);
     mv.onclick = () => setPick(pick?.index === p.index ? null : p);
     const wrap = document.createElement("div"); wrap.className = "cardwrap"; wrap.append(c, mv);
     return wrap;
@@ -547,14 +547,13 @@ function orgBar() {
   if (!pick) return;
   const what = document.createElement("span"); what.className = "what";
   const cancel = document.createElement("button"); cancel.className = "btn"; cancel.textContent = "Cancelar"; cancel.onclick = () => setPick(null);
-  if (!target) { what.textContent = `Elegiste ${presetLabel(pick)}. Toca el preset de destino.`; bar.append(what, cancel); return; }
+  if (!target) { what.textContent = `Copiar ${presetLabel(pick)}: toca el lugar donde va la copia.`; bar.append(what, cancel); return; }
   what.textContent = `${presetLabel(pick)} → ${presetLabel(target)}`;
   const copy = document.createElement("button"); copy.className = "btn primary"; copy.textContent = `Copiar ${pick.slot} en ${target.slot}`;
-  const swap = document.createElement("button"); swap.className = "btn"; swap.textContent = `Intercambiar ${pick.slot} ↔ ${target.slot}`;
-  copy.onclick = () => organize("copy", pick, target); swap.onclick = () => organize("swap", pick, target);
+  copy.onclick = () => organize("copy", pick, target);
   const note = document.createElement("span"); note.className = "note";
-  note.textContent = `Copiar reemplaza ${target.slot}. Antes se guarda un respaldo de lo que se reemplaza; lo regresas desde “Respaldos”.`;
-  bar.append(what, copy, swap, cancel, note);
+  note.textContent = `Se reemplaza ${target.slot}; antes se guarda un respaldo y en el aviso tienes “Deshacer”.`;
+  bar.append(what, copy, cancel, note);
 }
 async function organize(kind, a, b) {
   a = { ...a }; b = { ...b };  // as they were before the change, for the list and for Deshacer
