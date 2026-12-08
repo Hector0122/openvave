@@ -10,9 +10,18 @@ from openvave.errors import ProtocolError
 from openvave.models import DeviceIdentity
 
 TESTED_FIRMWARE: frozenset[int] = frozenset({96})
-"""Firmware versions this library has been verified against on hardware."""
+"""Tank-G firmware versions this library has been verified against on hardware."""
+TANK_PRO_NAME = "TANK PRO"
+"""Handshake name of the TANK PRO, a different model: see :mod:`openvave.tank_pro`."""
+TANK_PRO_TESTED_FIRMWARE: frozenset[int] = frozenset({40})
+"""TANK PRO firmware versions whose reads were verified on hardware."""
 
 IDENTITY_LEN = 27
+
+
+def tested_firmware(name: str) -> frozenset[int]:
+    """The tested firmware versions of the model called ``name`` in the handshake."""
+    return TANK_PRO_TESTED_FIRMWARE if name == TANK_PRO_NAME else TESTED_FIRMWARE
 
 
 def parse_identity(payload: bytes) -> DeviceIdentity:
@@ -39,5 +48,5 @@ def parse_identity(payload: bytes) -> DeviceIdentity:
         raw=payload,
         name=name,
         firmware=firmware,
-        firmware_untested=firmware not in TESTED_FIRMWARE,
+        firmware_untested=firmware not in tested_firmware(name),
     )

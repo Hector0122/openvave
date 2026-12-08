@@ -54,6 +54,7 @@ from openvave.session import (
     OnPlan,
     TankG,
 )
+from openvave.tank_pro import TankPro, preset_name
 from openvave.transport import Transport
 
 TransportFactory = choice.TransportFactory
@@ -115,6 +116,12 @@ def _global_options(parser: argparse.ArgumentParser, *, suppress: bool) -> None:
     )
 
 
+def _usb_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--usb", action="store_true", help="read a TANK PRO connected by USB (Linux only)"
+    )
+
+
 def _write_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--dry-run", action="store_true", help="do the reads and print the frame; send no write"
@@ -166,10 +173,16 @@ def _parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     _global_options(common, suppress=True)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
-    sub.add_parser("info", parents=[common], help="identify the pedal and read its state regions")
+    info = sub.add_parser(
+        "info", parents=[common], help="identify the pedal and read its state regions"
+    )
+    _usb_option(info)
     preset = sub.add_parser("preset", parents=[common], help="read the current or stored presets")
     preset_sub = preset.add_subparsers(dest="action", metavar="ACTION", required=True)
-    preset_sub.add_parser("dump", parents=[common], help="print the 21-byte current preset buffer")
+    dump = preset_sub.add_parser(
+        "dump", parents=[common], help="print the 21-byte current preset buffer"
+    )
+    _usb_option(dump)
     backup = preset_sub.add_parser(
         "backup",
         parents=[common],
@@ -179,8 +192,9 @@ def _parser() -> argparse.ArgumentParser:
         "--output",
         metavar="PATH",
         default=None,
-        help="backup file (default ./tankg-backup-<YYYYmmdd-HHMMSS>.json)",
+        help="backup file (default ./tankg-backup-<YYYYmmdd-HHMMSS>.json; tankpro-… with --usb)",
     )
+    _usb_option(backup)
     backup.add_argument("--force", action="store_true", help="overwrite an existing file")
     select = preset_sub.add_parser(
         "select",
@@ -423,7 +437,53 @@ def _logging(trace: bool) -> Iterator[None]:
         trace_logger.setLevel(saved[3])
 
 
+def _tank_pro(args: argparse.Namespace) -> TankPro:
+    if args.device is not None:
+        raise UsageError("--usb and --device cannot be used together")
+    return TankPro.connect_usb(timeout=args.timeout)
+
+
+async def _tank_pro_read(args: argparse.Namespace) -> str:
+    """``info --usb`` and ``preset dump --usb``."""
+    async with _tank_pro(args) as pedal:
+        identity, device = pedal.identity, pedal.device
+        global_block = await pedal.global_block()
+        current = await pedal.current_preset()
+    if args.json:
+        document = render.envelope(_command_name(args), datetime.now(UTC), device, identity)
+        document["global"] = global_block.hex(" ")
+        document["preset"] = {"name": preset_name(current), "raw": current.hex(" ")}
+        return render.dumps(document)
+    lines = [
+        render.human_identity(identity, device),
+        f"Global     {global_block.hex(' ')}  (meaning unknown)",
+        f"Preset     {preset_name(current)}  ({len(current)} bytes)",
+    ]
+    if args.command == "preset":
+        lines += render.hex_dump(current)
+    return "\n".join(lines)
+
+
+async def _tank_pro_backup(args: argparse.Namespace) -> str:
+    async with _tank_pro(args) as pedal:
+        device = pedal.device
+        backup = await pedal.backup()
+    files.write_json_atomic(args.output, backup.to_document(), force=args.force)
+    if args.json:
+        document = render.envelope("preset backup", backup.created_at, device, backup.identity)
+        document["path"] = str(args.output)
+        document["preset_count"] = len(backup.presets)
+        return render.dumps(document)
+    return (
+        f"Backed up {len(backup.presets)} presets of {len(backup.current)} bytes "
+        f"({backup.identity.name}, firmware {backup.identity.firmware}), read twice and equal\n"
+        f"Saved {args.output}"
+    )
+
+
 async def _info(args: argparse.Namespace, factory: TransportFactory) -> str:
+    if args.usb:
+        return await _tank_pro_read(args)
     async with choice.pedal_session(args, factory) as pedal:
         snapshot = await pedal.snapshot()
     if args.json:
@@ -432,6 +492,8 @@ async def _info(args: argparse.Namespace, factory: TransportFactory) -> str:
 
 
 async def _preset_dump(args: argparse.Namespace, factory: TransportFactory) -> str:
+    if args.usb:
+        return await _tank_pro_read(args)
     async with choice.pedal_session(args, factory) as pedal:
         state, _, read, _ = await pedal._read_state()
         identity, device = pedal.identity, pedal.device
@@ -443,6 +505,8 @@ async def _preset_dump(args: argparse.Namespace, factory: TransportFactory) -> s
 
 
 async def _preset_backup(args: argparse.Namespace, factory: TransportFactory) -> str:
+    if args.usb:
+        return await _tank_pro_backup(args)
     async with choice.pedal_session(args, factory) as pedal:
         backup = await pedal.backup()
         device = pedal.device
@@ -1086,7 +1150,8 @@ def _command_name(args: argparse.Namespace) -> str:
 def _prepare_backup(args: argparse.Namespace) -> None:
     """Resolve the backup target and refuse an existing one before any pedal I/O."""
     if args.output is None:
-        args.output = Path(f"tankg-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json")
+        model = "tankpro" if args.usb else "tankg"
+        args.output = Path(f"{model}-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json")
     else:
         args.output = Path(args.output)
     files.check_target(args.output, force=args.force)

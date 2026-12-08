@@ -93,7 +93,7 @@ from openvave.protocol import (
 )
 from openvave.protocol.bytemap import REVERB_SECTION_STEPS, TYPED_FIELDS, type_parts, type_raw
 from openvave.protocol.frame import QUERY
-from openvave.protocol.identity import TESTED_FIRMWARE
+from openvave.protocol.identity import TANK_PRO_NAME, tested_firmware
 from openvave.protocol.state import EDIT
 from openvave.protocol.storage import (
     EXPECTED_HEADER,
@@ -1902,8 +1902,9 @@ class TankG:
                 logger.debug("handshake attempt %d/%d failed: %s", attempt, HANDSHAKE_ATTEMPTS, err)
                 last = err
                 continue
+            self._check_model(identity)
             if identity.firmware_untested:
-                tested = ", ".join(str(v) for v in sorted(TESTED_FIRMWARE))
+                tested = ", ".join(str(v) for v in sorted(tested_firmware(identity.name)))
                 logger.warning(
                     "firmware %d is untested (tested: %s); byte layouts may differ",
                     identity.firmware,
@@ -1913,6 +1914,14 @@ class TankG:
         raise HandshakeError(
             f"handshake failed after {HANDSHAKE_ATTEMPTS} attempts: {last}"
         ) from last
+
+    def _check_model(self, identity: DeviceIdentity) -> None:
+        """Refuse a TANK PRO: its presets have another layout, and no write to it is known."""
+        if identity.name == TANK_PRO_NAME:
+            raise HandshakeError(
+                "this pedal is a TANK PRO, not a Tank-G; it can only be read, over USB: "
+                "openvave info --usb, preset dump --usb, preset backup --usb"
+            )
 
     async def _request(self, frame: bytes) -> bytes:
         """Send one request and wait for the next complete frame (one in flight at a time)."""

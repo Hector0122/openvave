@@ -121,16 +121,20 @@ aside (`devices.json.invalid-<time>`). No Bluetooth.
 ## info
 
 ```text
-openvave info
+openvave info [--usb]
 ```
 
 Device name and firmware, address, pedal state, then the device-info (32 bytes), global (4) and
 status (1) regions, raw and decoded.
 
+`--usb` (here, on `preset dump` and on `preset backup`) reads a TANK PRO connected by USB instead
+of a Tank-G over Bluetooth: Linux only, no writes, not combinable with `--device`. Its bytes are
+shown raw; only the preset name is decoded ([tank-pro.md](../specs/protocol/tank-pro.md)).
+
 ## preset dump
 
 ```text
-openvave preset dump
+openvave preset dump [--usb]
 ```
 
 The current preset (edit buffer), raw and decoded, plus the pedal state. Reads the pedal every
@@ -154,12 +158,12 @@ Type a label and Enter before each step; `q`, `quit` or Ctrl-C stops. Only reads
 ## preset backup
 
 ```text
-openvave preset backup [--output PATH] [--force]
+openvave preset backup [--usb] [--output PATH] [--force]
 ```
 
 | Option | Default | |
 |---|---|---|
-| `--output PATH` | `./tankg-backup-<date>-<time>.json` | the backup file |
+| `--output PATH` | `./tankg-backup-<date>-<time>.json` (`tankpro-…` with `--usb`) | the backup file |
 | `--force` | off | overwrite an existing file |
 
 A cross-check mismatch writes no file and exits 7.
