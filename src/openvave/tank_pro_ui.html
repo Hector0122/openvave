@@ -129,6 +129,10 @@
   .card.picked { border-color:var(--accent2); border-style:dashed; background:var(--panel2); }
   .mv { position:absolute; top:50%; right:8px; transform:translateY(-50%); width:28px; height:28px; border-radius:7px; border:1px solid var(--line); background:var(--panel2); color:var(--dim); padding:0; }
   .mv:hover, .mv:focus-visible { color:var(--text); border-color:var(--accent); }
+  .mv.up { top:8px; transform:none; } .mv.down { top:auto; bottom:8px; transform:none; }
+  .rename { display:flex; flex-direction:column; gap:6px; padding:8px; border:1px solid var(--accent); border-radius:10px; background:var(--panel2); }
+  .rename input { padding:7px 9px; border-radius:7px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:inherit; }
+  .rename div { display:flex; gap:6px; } .rename .btn { flex:1; padding:6px; }
   .orgbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:12px 14px; margin-bottom:14px; border:1px solid var(--accent); border-radius:10px; background:var(--panel2); }
   .orgbar .what { flex:1 1 260px; }
   .orgbar .note { color:var(--dim); font-size:12px; flex-basis:100%; }
@@ -607,13 +611,46 @@ function renderPresets() {
       const from = presets[+e.dataTransfer.getData("text/plain")];
       if (from && from.index !== p.index && !busy) organize(e.ctrlKey ? "copy" : "swap", from, p);
     };
-    const mv = document.createElement("button"); mv.className = "mv"; mv.textContent = "⇄";
+    const mv = document.createElement("button"); mv.className = "mv up"; mv.textContent = "⇄";
     mv.title = `Copiar ${p.slot} en otro lugar`; mv.setAttribute("aria-label", mv.title);
     mv.onclick = () => setPick(pick?.index === p.index ? null : p);
-    const wrap = document.createElement("div"); wrap.className = "cardwrap"; wrap.append(c, mv);
+    const ren = document.createElement("button"); ren.className = "mv down"; ren.textContent = "✎";
+    ren.title = `Cambiar el nombre de ${p.slot}`; ren.setAttribute("aria-label", ren.title);
+    const wrap = document.createElement("div"); wrap.className = "cardwrap"; wrap.append(c, mv, ren);
+    ren.onclick = () => state && state.modified && state.index === p.index
+      ? toast(`${p.slot} tiene cambios sin guardar: cámbiale el nombre con «Guardar en ${p.slot}» (arriba) o descarta los cambios.`, true)
+      : renameForm(wrap, p);  // renaming the current slot reloads it
     return wrap;
   }));
   orgBar();
+}
+
+// ---------- rename a stored preset without loading it ----------
+function renameForm(wrap, p) {
+  const f = document.createElement("form"); f.className = "rename";
+  f.innerHTML = `<label class="hint"></label><input maxlength="20" required pattern="[ -~]*\\S[ -~]*"><div><button class="btn primary">Guardar</button><button type="button" class="btn">Cancelar</button></div>`;
+  const input = f.querySelector("input"), [ok, cancel] = f.querySelectorAll("button");
+  f.querySelector("label").textContent = `Nombre de ${p.slot}`; input.value = p.name;
+  input.title = "Hasta 20 letras sin acentos, números o símbolos"; input.setAttribute("aria-label", `Nombre de ${p.slot}`);
+  cancel.onclick = renderPresets;
+  input.onkeydown = e => { if (e.key === "Escape") renderPresets(); };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (name === p.name) { renderPresets(); return; }
+    ok.disabled = cancel.disabled = true; ok.textContent = "Guardando…";
+    if (await renamePreset(p, name)) {
+      toast(`${p.slot} ahora se llama «${name}».`, false, { label:"Deshacer", run:() => renamePreset(presets[p.index], p.name) });
+    } else { ok.disabled = cancel.disabled = false; ok.textContent = "Guardar"; }
+  };
+  wrap.replaceChildren(f); input.focus(); input.select();
+}
+async function renamePreset(p, name) {
+  await refresh({ kind:"rename", to:p.index, name });
+  if (!$("dot").classList.contains("ok")) return false;
+  presets[p.index] = { ...presets[p.index], name };
+  renderPresets(); if (!$("backups").hidden) showBackups();
+  return true;
 }
 
 // ---------- organize: copy / swap, undo from backups ----------

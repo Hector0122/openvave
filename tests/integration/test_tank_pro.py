@@ -373,6 +373,31 @@ def test_ui_exports_all_presets_and_imports_one_into_any_slot(
     assert (pedal.commits, pedal.stored) == (commits, stored)
 
 
+def test_ui_renames_a_stored_preset_without_loading_it(
+    pedal: Pedal, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openvave import tank_pro_ui
+
+    monkeypatch.setenv("OPENVAVE_BACKUP_DIR", str(tmp_path))
+    before = pedal.stored[9 * PRESET_SIZE : 10 * PRESET_SIZE]
+    pedal.current[160] = 33  # an unsaved edit of the current preset (index 4): it stays
+    tank_pro_ui.handle(TankPro.connect_usb, {"kind": "rename", "to": 9, "name": " Mi tono 2 "})
+    after = pedal.stored[9 * PRESET_SIZE : 10 * PRESET_SIZE]
+    assert preset_name(after) == "Mi tono 2" and after[20:] == before[20:]  # only the name
+    assert pedal.current[160] == 33 and pedal.commits == 1
+    assert [(r["slot"], r["name"]) for r in tank_pro_ui.backups_json()] == [("3B", "P9")]
+    # renaming the current slot reloads it, so the app shows the new name
+    shown = tank_pro_ui.handle(TankPro.connect_usb, {"kind": "rename", "to": 4, "name": "Otro"})
+    assert shown["name"] == "Otro"
+    commits, stored = pedal.commits, pedal.stored
+    for bad in ("", "   ", "x" * 21, "Canción", "a\tb"):
+        with pytest.raises(ValueError):
+            tank_pro_ui.handle(TankPro.connect_usb, {"kind": "rename", "to": 9, "name": bad})
+    with pytest.raises(ValueError):
+        tank_pro_ui.handle(TankPro.connect_usb, {"kind": "rename", "to": 120, "name": "ok"})
+    assert (pedal.commits, pedal.stored) == (commits, stored)
+
+
 @posix
 def test_ui_api_changes_the_pedal_and_shows_it(pedal: Pedal) -> None:
     import urllib.error

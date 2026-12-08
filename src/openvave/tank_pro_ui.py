@@ -36,6 +36,7 @@ from openvave import tone3000
 from openvave.errors import OpenvaveError, UnsafeCommandError
 from openvave.protocol.tank_pro_writes import preset_problem
 from openvave.tank_pro import (
+    NAME_SIZE,
     NAME_TABLES,
     PRESET_COUNT,
     TankPro,
@@ -148,7 +149,7 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
         model = int(change["model"])
         await pedal.load_nam(model, change["buffer"])
         await pedal.set_model("AMP", model)
-    elif kind in ("copy", "swap", "restore", "import"):
+    elif kind in ("copy", "swap", "restore", "import", "rename"):
         await _organize(pedal, change)
     elif kind == "chain":
         await pedal.set_chain([str(name) for name in change["order"]])
@@ -159,8 +160,9 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
 
 
 async def _organize(pedal: TankPro, change: dict[str, Any]) -> None:
-    """Copy a stored preset over another, swap two, or put a backed-up one back. Every slot
-    written is backed up first; the pedal reloads its current slot if that one changed."""
+    """Copy a stored preset over another, swap two, import or rename one, or put a backed-up one
+    back. Every slot written is backed up first; the pedal reloads its current slot if that one
+    changed."""
     kind = change["kind"]
     if kind == "restore":
         old = _backup(str(change["file"]))
@@ -170,6 +172,13 @@ async def _organize(pedal: TankPro, change: dict[str, Any]) -> None:
         if not 0 <= to < PRESET_COUNT:
             raise ValueError(f"preset index must be 0–{PRESET_COUNT - 1}")
         writes = {to: bytes.fromhex(str(change["raw"]))}
+    elif kind == "rename":  # a stored preset, without loading it
+        to, name = int(change["to"]), str(change["name"]).strip().encode("ascii")
+        if not 0 <= to < PRESET_COUNT:
+            raise ValueError(f"preset index must be 0–{PRESET_COUNT - 1}")
+        if not 0 < len(name) <= NAME_SIZE:
+            raise ValueError(f"the name is 1–{NAME_SIZE} characters")
+        writes = {to: name.ljust(NAME_SIZE, b"\0") + (await pedal.read_stored(to))[NAME_SIZE:]}
     else:
         a, b = int(change["from"]), int(change["to"])
         if a == b:
