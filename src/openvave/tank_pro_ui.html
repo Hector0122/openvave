@@ -113,6 +113,10 @@
   .backups .row .who { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line); padding:10px 16px; border-radius:10px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
   .toast.show { opacity:1; }
+  .toast.act { pointer-events:auto; }
+  .toast .btn { margin-left:10px; padding:4px 12px; }
+  .card.drop { border-color:var(--accent2); border-style:dashed; }
+  .card.dragging { opacity:.4; }
   .toast.err { border-color:var(--err); }
   .update { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; padding:10px 20px; background:#231d3d; border-bottom:1px solid var(--accent); }
   .update span { flex:1; min-width:200px; }
@@ -159,7 +163,7 @@
   </div>
   <div id="backups" class="backups" hidden></div>
   <div id="org" class="orgbar" hidden aria-live="polite"></div>
-  <p class="hint" style="margin:0 0 12px">Toca un preset para cargarlo. Con <b>⇄</b> lo eliges para copiarlo a otro lugar o intercambiarlo con otro.</p>
+  <p class="hint" style="margin:0 0 12px">Toca un preset para cargarlo. <b>Arrastra</b> uno sobre otro para intercambiarlos; con <b>Ctrl</b> al soltar lo copias encima. Si te equivocas, toca <b>Deshacer</b> en el aviso. (<b>⇄</b> hace lo mismo con clics.)</p>
   <div id="grid" class="grid"></div>
 </section>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -184,9 +188,13 @@ function spec(block, model, name, values) {
 }
 
 // ---------- server ----------
-function toast(text, err) {
-  const t = $("toast"); t.textContent = text; t.className = "toast show" + (err ? " err" : "");
-  clearTimeout(t.timer); t.timer = setTimeout(() => t.className = "toast", err ? 5000 : 2500);
+function toast(text, err, action) {  // action: { label, run } shows a button (e.g. "Deshacer")
+  const t = $("toast"); t.textContent = text; t.className = "toast show" + (err ? " err" : "") + (action ? " act" : "");
+  if (action) {
+    const b = document.createElement("button"); b.className = "btn"; b.textContent = action.label;
+    b.onclick = () => { t.className = "toast"; action.run(); }; t.append(" ", b);
+  }
+  clearTimeout(t.timer); t.timer = setTimeout(() => t.className = "toast", action ? 8000 : err ? 5000 : 2500);
 }
 function online(ok, text) { $("dot").className = "dot " + (ok ? "ok" : "err"); $("conn").textContent = text; }
 
@@ -511,6 +519,16 @@ function renderPresets() {
       if (pick) { if (pick.index === p.index) setPick(null); else { target = p; renderPresets(); } return; }
       await refresh({ kind:"load", index:p.index }); toast(`Cargado ${p.slot} · ${p.name}`); renderPresets();
     };
+    c.draggable = true;
+    c.ondragstart = e => { e.dataTransfer.setData("text/plain", p.index); e.dataTransfer.effectAllowed = "copyMove"; c.classList.add("dragging"); };
+    c.ondragend = () => c.classList.remove("dragging");
+    c.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = e.ctrlKey ? "copy" : "move"; c.classList.add("drop"); };
+    c.ondragleave = () => c.classList.remove("drop");
+    c.ondrop = e => {
+      e.preventDefault(); c.classList.remove("drop");
+      const from = presets[+e.dataTransfer.getData("text/plain")];
+      if (from && from.index !== p.index && !busy) organize(e.ctrlKey ? "copy" : "swap", from, p);
+    };
     const mv = document.createElement("button"); mv.className = "mv"; mv.textContent = "⇄";
     mv.title = `Copiar o intercambiar ${p.slot}`; mv.setAttribute("aria-label", mv.title);
     mv.onclick = () => setPick(pick?.index === p.index ? null : p);
@@ -539,14 +557,29 @@ function orgBar() {
   bar.append(what, copy, swap, cancel, note);
 }
 async function organize(kind, a, b) {
+  a = { ...a }; b = { ...b };  // as they were before the change, for the list and for Deshacer
   for (const bt of $("org").querySelectorAll("button")) bt.disabled = true;
   await refresh({ kind, from:a.index, to:b.index });
   if (!$("dot").classList.contains("ok")) { orgBar(); return; }
   presets[b.index] = { ...a, index:b.index, slot:b.slot };
   if (kind === "swap") presets[a.index] = { ...b, index:a.index, slot:a.slot };
   pick = target = null; renderPresets();
-  toast(kind === "copy" ? `${a.slot} copiado en ${b.slot}.` : `${a.slot} y ${b.slot} intercambiados.`);
   if (!$("backups").hidden) showBackups();
+  if (undoing) { toast(`Deshecho: ${a.slot} y ${b.slot} como estaban.`); return; }
+  const undo = { label:"Deshacer", run:() => undoOrganize(kind, a, b) };
+  toast(kind === "copy" ? `${a.slot} copiado en ${b.slot}.` : `${a.slot} y ${b.slot} intercambiados.`, false, undo);
+}
+let undoing = false;
+async function undoOrganize(kind, a, b) {
+  undoing = true;
+  try {
+    if (kind === "swap") { await organize("swap", presets[a.index], presets[b.index]); return; }
+    const kept = (await api("/api/backups")).find(r => r.index === b.index);  // newest backup of b
+    if (!kept) { toast("No encontré el respaldo para deshacer", true); return; }
+    await refresh({ kind:"restore", file:kept.file });
+    if ($("dot").classList.contains("ok")) { presets[b.index] = { ...b }; renderPresets(); toast(`Deshecho: ${b.slot} regresó a «${b.name}».`); }
+  } catch (e) { toast("No se pudo deshacer: " + e.message, true); }
+  finally { undoing = false; }
 }
 $("showbackups").onclick = () => {
   const open = $("backups").hidden; $("backups").hidden = !open; $("showbackups").setAttribute("aria-expanded", open);

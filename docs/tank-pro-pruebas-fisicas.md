@@ -59,11 +59,11 @@ lo puede leer de vuelta, así que prueba solo en los lugares de la tabla.
   - Debe pasar: los bloques bajan a dos filas, sin barra de desplazamiento.
 - [x] **9. Reordenar la cadena.** Hecho el 2026-12-08: los bloques cambian de posición desde la
   app (arrastrando y con ◀ ▶).
-- [ ] **11. Copiar, intercambiar y regresar presets.**
-  - Haz esto: en "Mis presets", toca **⇄** en el 30D y luego toca el **30C**. Elige "Intercambiar
-    30D ↔ 30C". Después abre "Respaldos" y regresa el 30C y el 30D a como estaban.
-  - Debe pasar: en la pedalera, 30C y 30D cambian de lugar, y con "Respaldos" vuelven a como
-    estaban. Ningún otro preset cambia.
+- [ ] **11. Arrastrar presets.** (Intercambiar con ⇄ ya funcionó el 2026-12-08.)
+  - Haz esto: en "Mis presets", arrastra el 30D sobre el 30C y luego toca **Deshacer** en el aviso.
+    Después arrastra con **Ctrl** presionado (copia) y otra vez **Deshacer**.
+  - Debe pasar: el 30C y el 30D cambian de lugar, y con Deshacer vuelven a como estaban. La copia
+    reemplaza el destino, y Deshacer lo regresa. Ningún otro preset cambia.
 
 ### Actualización automática (después de publicar la versión 0.8.0)
 

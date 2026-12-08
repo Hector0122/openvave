@@ -324,7 +324,8 @@ TANK PRO on USB only (Linux). Serves a page on `http://127.0.0.1:PORT` that show
 preset (signal chain, block switches, models, values as knobs, volume, BPM) and refreshes it every
 3 s. Block switches, values, models and the volume are edit-buffer writes: they sound at once and
 are lost when another preset is loaded. "Mis presets" lists the 120 stored presets and loads one
-with a click; **⇄** on a preset copies it over another slot or swaps the two, and "Respaldos" puts
+with a click; dragging a preset onto another swaps them (with Ctrl, copies it over), as does
+**⇄**, and the notice offers "Deshacer", and "Respaldos" puts
 back what a slot held before any save, copy, swap or restore (each one is backed up first). "Guardar en {slot}" (two clicks) renames and stores the current preset in its slot,
 after copying the old one to `<backup dir>/tankpro-slots/`. In the CAB block, "Cargar IR" stores
 a mono PCM WAV (16/24/32-bit; other rates than 44.1 kHz are converted keeping the IR's level;
