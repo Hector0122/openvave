@@ -160,3 +160,28 @@ def test_the_token_is_not_sent_along_a_redirect_to_another_host() -> None:
 )
 def test_ir_name_fits_the_pedal(text: str, name: str) -> None:
     assert ir_name(text) == name
+
+
+def test_requests_name_the_app_not_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Cloudflare in front of TONE3000's files answers 403 (error 1010) to Python's default agent.
+    seen: list[urllib.request.Request] = []
+
+    class Answer:
+        def __enter__(self) -> Answer:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            pass
+
+        def read(self) -> bytes:
+            return b"{}"
+
+    class Opener:
+        def open(self, request: urllib.request.Request, timeout: float) -> Answer:
+            seen.append(request)
+            return Answer()
+
+    monkeypatch.setattr(tone3000, "_opener", Opener())
+    tone3000._http("GET", "https://www.tone3000.com/api/v1/tones/1", None, "TOKEN")
+    agent = seen[0].get_header("User-agent")
+    assert agent == tone3000.AGENT and "Python" not in agent

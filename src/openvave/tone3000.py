@@ -26,6 +26,7 @@ from openvave.errors import OpenvaveError
 
 API = "https://www.tone3000.com/api/v1"
 SITE = "https://www.tone3000.com"
+AGENT = "openvave-tankpro/1 (TONE3000 API client)"
 # (method, url, form or None, bearer token or None) → response body
 Http = Callable[[str, str, dict[str, str] | None, str | None], bytes]
 
@@ -75,7 +76,8 @@ def _http(method: str, url: str, form: dict[str, str] | None, token: str | None)
     if not url.startswith(SITE + "/"):
         raise Tone3000Error(f"not a TONE3000 address: {url}")
     data = urllib.parse.urlencode(form).encode() if form is not None else None
-    request = urllib.request.Request(url, data=data, method=method)
+    # Cloudflare in front of TONE3000's files refuses Python's default User-Agent (error 1010).
+    request = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": AGENT})
     if token:
         request.add_header("Authorization", f"Bearer {token}")
     try:
