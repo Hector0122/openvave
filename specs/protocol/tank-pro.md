@@ -27,7 +27,7 @@ id but the packed `00 59` marker, and the two bytes before `F7` end the frame's 
 | Preset size | 21 bytes | 388 bytes | confirmed |
 | Stored area (type 4, address 0) | header `a5 5a`, preset `i` at `2 + 21·i`, 758 bytes | no header, preset `i` at `388·i`, 46560 bytes; index 120 is refused | confirmed |
 | Current preset | type 4 @ `0x10000000` × 21 | same address × 388, same layout as a stored preset | confirmed |
-| Global, type 4 @ `0x20000000` × 4 | browsed bank, bank, slot, mode | `04 04 32 00` with the preset at index 4 loaded; meaning unknown | confirmed (read) |
+| Global, type 4 @ `0x20000000` × 4 | browsed bank, bank, slot, mode | bytes 0 and 1: index of the current preset (`04 04` at index 4, `77 77` at index 119; which one is "browsed" is unknown); byte 2: MUSIC level (50→70 read `32`→`46`); byte 3: unknown | confirmed |
 | Device info, type 5 @ `0xD0000000` × 32 | 32 bytes | refused: `00 59 00 01 00 00 01 fe` | confirmed |
 | Status, type 4 @ `0xD0000000` × 1 | loopback | refused, same reply | confirmed |
 
@@ -44,8 +44,8 @@ DLY, REV.
 | Offset | Pattern | Meaning | Confidence |
 |---|---|---|---|
 | 0–19 | ASCII padded with NUL (longest seen: 15) | preset name | observed |
-| 20–21 | 56, 60, 64 or 66 (u16 LE) | unknown | — |
-| 22–23 | always 80 (u16 LE) | unknown | — |
+| 20–21 | u16 LE | preset volume (VOL on the home screen) | confirmed: 60→23 |
+| 22–23 | u16 LE | preset tempo (BPM); the MOD and DLY S-Bpm values (240, 264) follow it | confirmed: 80→120 in TAP, all three moved; leaving with HOME reverted all three to 80 |
 | 24–33 | always 0 | unknown | — |
 | 34–43 | always `00 01 … 09` | unknown; perhaps the order of 10 blocks | hypothesis |
 | 44 + i | u8, 0 off / 1 on | switch of block `i` | confirmed: WAH → 44, DS → 47, AMP → 48, DLY → 52, REV → 53, each 0→1, no other byte moved |
