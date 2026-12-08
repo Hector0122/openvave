@@ -50,10 +50,23 @@ DLY, REV.
 | 34–43 | always `00 01 … 09` | unknown; perhaps the order of 10 blocks | hypothesis |
 | 44 + i | u8, 0 off / 1 on | switch of block `i` | confirmed: WAH → 44, AMP → 48, REV → 53, each 0→1, no other byte moved |
 | 54 + i | u8 model number | model of block `i`; changing it leaves the block's knobs unchanged | confirmed: AMP (58) 0→1→3 stepping the model list |
-| 64–303 | 10 groups of 12 little-endian 16-bit values, some negative | unknown; perhaps the parameters of each block | hypothesis |
+| 64 + 24·i + 2·k | i16 LE, value as on screen | value `k` (0–11) of block `i`; kept when the model changes | confirmed on AMP (below) |
 | 304–363 | mostly constant; 321, 324 and 327 always repeat byte 58 | unknown | — |
 | 364–367 | always ASCII `NGD4` | unknown | — |
 | 368–387 | always 0 | unknown | — |
+
+### Block values
+
+| Block | Offset | k | Parameter | Range | How confirmed |
+|---|---|---|---|---|---|
+| AMP | 160 | 0 | Gain | 0–100? | 50→70 on screen, only 160 moved |
+| AMP | 162 | 1 | Level | 0–100? | 50→80 |
+| AMP | 164 | 2 | Bass | 0–100? | screen order only |
+| AMP | 166 | 3 | Middle | 0–100? | 50→30 |
+| AMP | 168 | 4 | Treble | 0–100? | screen order only |
+| AMP | 170 | 5 | Reso | 0–100? | 0→40 |
+| AMP | 172 | 6 | Pres (page 2) | 0–100? | 50→70 |
+| AMP | 174 | 7 | Bright (page 2) | 0–100? | 100→60 |
 
 ### Model numbers seen
 

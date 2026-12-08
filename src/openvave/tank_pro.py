@@ -28,6 +28,13 @@ BLOCKS = ("WAH", "FX1", "FX2", "DS", "AMP", "CAB", "EQ", "MOD", "DLY", "REV")
 """The 10 effect blocks in panel order: block ``i`` is switched at ``44 + i``, model ``54 + i``."""
 SWITCH_OFFSET = 44
 MODEL_OFFSET = 54
+PARAMS_OFFSET = 64
+PARAMS_PER_BLOCK = 12
+"""Block ``i`` keeps 12 signed 16-bit LE values at ``64 + 24·i``; the model only names them."""
+PARAM_NAMES: dict[str, tuple[str, ...]] = {
+    "AMP": ("Gain", "Level", "Bass", "Middle", "Treble", "Reso", "Pres", "Bright"),
+}
+"""Names of the leading values of a block, in screen order (only blocks mapped so far)."""
 KIND = "openvave.tank-pro-backup"
 FORMAT_VERSION = 1
 
@@ -55,10 +62,24 @@ def preset_name(data: bytes) -> str:
     return data[:NAME_SIZE].split(b"\0", 1)[0].decode("ascii", "backslashreplace")
 
 
+def block_values(data: bytes, index: int) -> tuple[int, ...]:
+    """The 12 raw values of block ``index``."""
+    start = PARAMS_OFFSET + 2 * PARAMS_PER_BLOCK * index
+    return tuple(
+        int.from_bytes(data[o : o + 2], "little", signed=True)
+        for o in range(start, start + 2 * PARAMS_PER_BLOCK, 2)
+    )
+
+
 def blocks(data: bytes) -> list[dict[str, Any]]:
     """Each block's name, on/off switch and model number (confirmed on fw 40, see tank-pro.md)."""
     return [
-        {"block": name, "on": data[SWITCH_OFFSET + i] == 1, "model": data[MODEL_OFFSET + i]}
+        {
+            "block": name,
+            "on": data[SWITCH_OFFSET + i] == 1,
+            "model": data[MODEL_OFFSET + i],
+            "params": dict(zip(PARAM_NAMES.get(name, ()), block_values(data, i), strict=False)),
+        }
         for i, name in enumerate(BLOCKS)
     ]
 
