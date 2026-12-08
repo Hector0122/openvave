@@ -71,3 +71,10 @@ def test_mod_params() -> None:
     assert blocks(bytes(data))[7]["params"] == {
         "Speed": 20, "Depth": 50, "Mix": 50, "Sync": 1, "S-Bpm": 80,
     }  # fmt: skip
+
+
+def test_cab_params() -> None:
+    data = bytearray(PRESET_SIZE)
+    for k, value in enumerate((40, 50, 105)):
+        data[184 + 2 * k : 186 + 2 * k] = value.to_bytes(2, "little")
+    assert blocks(bytes(data))[5]["params"] == {"Level": 40, "Lcut": 50, "Hcut": 105}

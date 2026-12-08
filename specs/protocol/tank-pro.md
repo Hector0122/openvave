@@ -68,6 +68,9 @@ DLY, REV.
 | AMP | 170 | 5 | Reso | 0–100? | 0→40 |
 | AMP | 172 | 6 | Pres (page 2) | 0–100? | 50→70 |
 | AMP | 174 | 7 | Bright (page 2) | 0–100? | 100→60 |
+| CAB | 184 | 0 | Level | 0–100? | 80→40 |
+| CAB | 186 | 1 | Lcut, Hz | ? | 20→50 |
+| CAB | 188 | 2 | Hcut, hundreds of Hz | ? | 18.0k→10.5k read 180→105 |
 | EQ | 208 + 2·k | 0–5 | 100Hz, 200Hz, 400Hz, 800Hz, 1.6kHz, 3.2kHz; **half-dB steps** (screen = value / 2) | −24…24 (±12 dB) | 100Hz +3→6, 400Hz −3→−6, 3.2kHz max +12→24 |
 | MOD | 232 | 0 | Speed: tenths (screen = value / 10) with Sync off; a note value with Sync on (6 = 1/4) | ? | 1.0 read 10, 2.0 read 20; Sync on turned it to 6 (screen 1/4), Sync off restored the speed |
 | MOD | 234 | 1 | Depth | 0–100? | screen order only |
@@ -93,6 +96,7 @@ DLY, REV.
 | AMP | 1 | CT-JIM11-OD |
 | AMP | 3 | CT-RAND666-DS |
 | DS | 6 | CT-BOSS-OD |
+| CAB | 0 | RonaldJC120-C |
 | EQ | 0 | Guitar EQ 6 |
 | MOD | 0 | Chorus |
 | DLY | 0 | Clean |

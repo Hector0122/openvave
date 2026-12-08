@@ -35,6 +35,7 @@ _PREAMP = ("Gain", "Level", "Bass", "Middle", "Treble", "Reso", "Pres", "Bright"
 PARAM_NAMES: dict[str, tuple[str, ...]] = {
     "DS": _PREAMP,
     "AMP": _PREAMP,
+    "CAB": ("Level", "Lcut", "Hcut"),  # Lcut in Hz, Hcut in 100 Hz
     "EQ": ("100Hz", "200Hz", "400Hz", "800Hz", "1.6kHz", "3.2kHz"),  # half-dB steps
     "MOD": ("Speed", "Depth", "Mix", "Sync", "S-Bpm"),  # Speed: tenths, or a note if Sync
     "DLY": ("Time", "Fb", "Mix", "Sync", "S-Bpm"),
