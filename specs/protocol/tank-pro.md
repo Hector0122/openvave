@@ -2,8 +2,9 @@
 
 Reads of one TANK PRO, firmware 40, over USB on Linux, 2026-12-08. Evidence:
 `captures/tankpro-fw40/20261208-usb-reads.jsonl`; layout statistics come from a private backup of
-all 120 presets. **No write message is documented or supported for this model.** The Tank-G byte
-map and write messages ([command-layer.md](command-layer.md)) must not be applied to it.
+all 120 presets. openvave sends **no write** to this model; one manual write test is recorded under "Edit-buffer
+write". The Tank-G byte map and write messages ([command-layer.md](command-layer.md)) must not be
+applied to it.
 
 ## USB transport (confirmed)
 
@@ -124,3 +125,17 @@ Each FX model gives the 12 values its own meaning, so no names are fixed for the
 Seen on FX1 model 0 (Noise Gate ++): value 0 = Gate (88, 50→66), value 1 = Detect (90, a list:
 0 Input, 1 PreGate). Rule observed on every block so far: values are stored in screen order, page
 by page, so a model's names only need its screen list.
+
+## Edit-buffer write (observed, 2026-12-08)
+
+One write was sent by hand (a scratch script, not openvave), with the owner's approval, twice: the
+Tank-G `0x22` frame to type 4 @ `0x10000000 + 44` (WAH switch of the current preset), one byte `00`:
+
+| | Frame | SysEx |
+|---|---|---|
+| write | `00 59 22 09 00 00 04 2c 00 00 10 01 00 00 00 be` | — |
+| reply | `00 59 00 01 00 00 00 ff` (the Tank-G ACK) | `F0 00 32 01 08 00 00 00 00 7F 01 F7` |
+
+Reading the current preset back gave byte 44 = 0 with no other byte changed, and the WAH button
+light went off on the pedal (owner). The preset was not saved. Writes to the stored area
+(addresses below `0x10000000`), saving, and multi-byte writes are untested.
