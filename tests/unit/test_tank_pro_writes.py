@@ -3,7 +3,13 @@
 import pytest
 
 from openvave.errors import UnsafeCommandError
-from openvave.protocol.tank_pro_writes import build_edit_write, edit_write_problem, is_edit_write
+from openvave.protocol.tank_pro_writes import (
+    build_edit_write,
+    build_select,
+    edit_write_problem,
+    is_allowed_write,
+    is_edit_write,
+)
 
 
 def test_frames_match_the_ones_the_pedal_accepted() -> None:
@@ -59,3 +65,15 @@ def test_model_writes_stay_within_the_manual_lists() -> None:
     assert (
         build_edit_write(63, b"\x01").hex(" ") == "00 59 22 09 00 00 04 3f 00 00 10 01 00 00 01 aa"
     )
+
+
+def test_preset_select_frame_and_range() -> None:
+    # accepted by the pedal on fw 40: loaded 30C
+    assert build_select(118).hex(" ") == "00 59 22 09 00 00 04 76 00 00 e0 01 00 00 01 a3"
+    assert is_allowed_write(build_select(0)) and is_allowed_write(build_select(119))
+    assert is_allowed_write(build_edit_write(44, b"\x01"))
+    for index in (-1, 120):
+        with pytest.raises(UnsafeCommandError):
+            build_select(index)
+    assert not is_allowed_write(build_select(5)[:-2] + b"\x00\xa4")  # value 00, not 01
+    assert not is_edit_write(build_select(5))

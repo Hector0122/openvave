@@ -2,9 +2,9 @@
 
 Reads of one TANK PRO, firmware 40, over USB on Linux, 2026-12-08. Evidence:
 `captures/tankpro-fw40/20261208-usb-reads.jsonl`; layout statistics come from a private backup of
-all 120 presets. openvave's only writes to this model change one control of the current preset, never saved
-(`openvave.protocol.tank_pro_writes`: volume, block switches, block values); see "Edit-buffer
-write". The Tank-G byte map and write messages ([command-layer.md](command-layer.md)) must not be
+all 120 presets. openvave's only writes to this model change one control of the current preset (volume, block
+switches, models, block values) or load a stored preset, and never save
+(`openvave.protocol.tank_pro_writes`); see "Edit-buffer write" and "Preset select". The Tank-G byte map and write messages ([command-layer.md](command-layer.md)) must not be
 applied to it.
 
 ## USB transport (confirmed)
@@ -143,4 +143,15 @@ light went off on the pedal (owner).
 A two-byte write of one value also worked: `00 59 22 0a 00 00 04 a0 00 00 10 02 00 00 1e 00 2b`
 (AMP Gain, offset 160, 70 → 30) got the same ACK, read back as `1e 00` with no other byte changed,
 and the pedal's screen showed the new Gain by itself (owner). The preset was not saved. Writes to
-the stored area (addresses below `0x10000000`), model changes and saving are untested.
+the stored area (addresses below `0x10000000`) and saving are untested.
+
+A model write was accepted too: `00 59 22 09 00 00 04 3f 00 00 10 01 00 00 01 aa` (REV model,
+offset 63, Room → Hall). The pedal itself reset the REV values to Hall's defaults (Decay 40→20,
+LPass 60→80), as when the model is changed by hand, and the screen showed Hall (owner). An AMP
+model chosen from `openvave ui` also changed on the pedal (owner).
+
+## Preset select (observed, 2026-12-08)
+
+The Tank-G preset select works with the TANK PRO's 120 indexes: type 4 @ `0xE0000000 + i`, one
+byte `01`. `00 59 22 09 00 00 04 76 00 00 e0 01 00 00 01 a3` (i = 118) got the ACK; global bytes 0
+and 1 went `77 77` → `76 76` and the current preset became `USER PRESET 119` (30C).

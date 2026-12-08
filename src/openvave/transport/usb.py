@@ -20,7 +20,7 @@ from openvave.errors import (
     UnsafeCommandError,
 )
 from openvave.protocol.frame import QUERY, READ, decode_frame
-from openvave.protocol.tank_pro_writes import is_edit_write
+from openvave.protocol.tank_pro_writes import is_allowed_write
 
 trace = logging.getLogger("openvave.trace")
 
@@ -92,7 +92,7 @@ class AlsaMidiTransport:
         """Send one query, read or allowlisted edit-buffer write
         (:mod:`openvave.protocol.tank_pro_writes`); any other frame raises
         :class:`UnsafeCommandError`."""
-        if decode_frame(frame).command not in (QUERY, READ) and not is_edit_write(frame):
+        if decode_frame(frame).command not in (QUERY, READ) and not is_allowed_write(frame):
             raise UnsafeCommandError("the USB transport sends no such write; frame not sent")
         if self._fd is None:
             raise ConnectionLostError("not connected")

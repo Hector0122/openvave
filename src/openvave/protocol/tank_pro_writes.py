@@ -8,7 +8,10 @@ Allowlist, all type 4 at ``0x10000000 + offset`` (the edit buffer; ``specs/proto
   pedal then resets the block's values to the model's defaults)
 - ``64 + 24·i + 2·k``: value ``k`` of block ``i``, 2 bytes, signed little-endian
 
-Nothing here can reach the stored presets, the global block, the chain order or saving.
+Plus loading a stored preset: type 4 at ``0xE0000000 + i`` (i = 0–119), one byte ``01`` (the
+Tank-G's preset select; it discards unsaved edits, as switching presets by hand does).
+
+Nothing here can write the stored presets, the global block, the chain order or save.
 """
 
 from __future__ import annotations
@@ -52,6 +55,26 @@ def build_edit_write(offset: int, data: bytes) -> bytes:
     )
     header = MARKER + bytes([WRITE]) + len(body).to_bytes(3, "little")
     return header + body + bytes([checksum(body)])
+
+
+SELECT = 0xE0000000
+PRESET_COUNT = 120
+
+
+def build_select(index: int) -> bytes:
+    """The ``0x22`` frame loading stored preset ``index`` (0–119)."""
+    if not 0 <= index < PRESET_COUNT:
+        raise UnsafeCommandError(f"preset index must be 0–{PRESET_COUNT - 1}, got {index}")
+    body = bytes([4]) + (SELECT + index).to_bytes(4, "little") + (1).to_bytes(3, "little") + b"\x01"
+    header = MARKER + bytes([WRITE]) + len(body).to_bytes(3, "little")
+    return header + body + bytes([checksum(body)])
+
+
+def is_allowed_write(frame: bytes) -> bool:
+    """Whether ``frame`` is exactly an edit-buffer control write or a preset select."""
+    if len(frame) == 16 and SELECT <= int.from_bytes(frame[7:11], "little") < SELECT + 120:
+        return frame == build_select(int.from_bytes(frame[7:11], "little") - SELECT)
+    return is_edit_write(frame)
 
 
 def is_edit_write(frame: bytes) -> bool:

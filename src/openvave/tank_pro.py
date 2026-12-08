@@ -23,7 +23,13 @@ from openvave.protocol.commands import (
 )
 from openvave.protocol.frame import QUERY, READ, decode_frame
 from openvave.protocol.identity import TANK_PRO_NAME
-from openvave.protocol.tank_pro_writes import VALUES, VOLUME, build_edit_write, is_edit_write
+from openvave.protocol.tank_pro_writes import (
+    VALUES,
+    VOLUME,
+    build_edit_write,
+    build_select,
+    is_allowed_write,
+)
 from openvave.session import DEFAULT_TIMEOUT, TankG
 from openvave.tank_pro_models import BLOCKS, EFFECTS, MODELS
 from openvave.transport import Transport
@@ -164,7 +170,7 @@ class _Link(TankG):
             raise HandshakeError(f"this pedal is a {identity.name}, not a {TANK_PRO_NAME}")
 
     async def _request(self, frame: bytes) -> bytes:
-        if decode_frame(frame).command not in (QUERY, READ) and not is_edit_write(frame):
+        if decode_frame(frame).command not in (QUERY, READ) and not is_allowed_write(frame):
             raise UnsafeCommandError("only edit-buffer control writes reach a TANK PRO; not sent")
         return await super()._request(frame)
 
@@ -249,19 +255,24 @@ class TankPro:
         block's values to the model's defaults, as when the model is changed by hand."""
         await self._write(MODEL_OFFSET + BLOCKS.index(block), bytes([model]))
 
+    async def load_preset(self, index: int) -> None:
+        """Load stored preset ``index`` (0–119); unsaved edits of the current one are lost."""
+        parse_write_reply(await self._link._request(build_select(index)))
+
     async def set_volume(self, volume: int) -> None:
         """Set the current preset's volume, 0–100 (not saved)."""
         await self._write(VOLUME, volume.to_bytes(2, "little", signed=True))
+
+    async def stored_presets(self) -> tuple[bytes, ...]:
+        """All 120 stored presets, read once (about 6 s over USB)."""
+        return tuple([await self._read(stored_preset(i)) for i in range(PRESET_COUNT)])
 
     async def backup(self) -> TankProBackup:
         """Read all 120 stored presets twice; :class:`ProtocolError` (``backup_mismatch``) if
         the two passes differ (a preset was saved meanwhile)."""
         global_block = await self.global_block()
         current = await self.current_preset()
-        first, second = [
-            tuple([await self._read(stored_preset(i)) for i in range(PRESET_COUNT)])
-            for _ in range(2)
-        ]
+        first, second = [await self.stored_presets() for _ in range(2)]
         differing = [str(i) for i in range(PRESET_COUNT) if first[i] != second[i]]
         if differing:
             raise ProtocolError(

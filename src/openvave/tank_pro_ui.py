@@ -38,6 +38,41 @@ def preset_json(data: bytes) -> dict[str, Any]:
     }
 
 
+def slot_label(index: int) -> str:
+    """``0`` → ``1A`` … ``119`` → ``30D``, as on the pedal."""
+    return f"{index // 4 + 1}{'ABCD'[index % 4]}"
+
+
+def presets_json(stored: tuple[bytes, ...]) -> list[dict[str, Any]]:
+    """One summary row per stored preset."""
+    rows = []
+    for index, data in enumerate(stored):
+        found = {b["block"]: b for b in blocks(data)}
+        rows.append(
+            {
+                "index": index,
+                "slot": slot_label(index),
+                "name": preset_name(data),
+                "volume": int.from_bytes(data[20:22], "little"),
+                "on": [name for name in chain(data) if found[name]["on"]],
+                "amp": found["AMP"]["model_name"],
+                "ds": found["DS"]["model_name"],
+                "cab": found["CAB"]["model_name"],
+            }
+        )
+    return rows
+
+
+def handle_presets(connect: Connect) -> list[dict[str, Any]]:
+    """Read every stored preset (no writes)."""
+
+    async def run() -> tuple[bytes, ...]:
+        async with connect() as pedal:
+            return await pedal.stored_presets()
+
+    return presets_json(asyncio.run(run()))
+
+
 async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
     kind = change.get("kind")
     if kind == "switch":
@@ -46,6 +81,8 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
         await pedal.set_value(_block(change), int(change["index"]), int(change["value"]))
     elif kind == "model":
         await pedal.set_model(_block(change), int(change["model"]))
+    elif kind == "load":
+        await pedal.load_preset(int(change["index"]))
     elif kind == "volume":
         await pedal.set_volume(int(change["value"]))
     else:
@@ -80,6 +117,8 @@ def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
             elif self.path == "/api/models":
                 body = json.dumps({b: model_names(b) for b in BLOCKS}).encode()
                 self._send(200, body, "application/json")
+            elif self.path == "/api/presets":
+                self._answer(lambda: handle_presets(connect))
             elif self.path == "/api/preset":
                 self._answer(lambda: handle(connect, None))
             else:
@@ -96,7 +135,7 @@ def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
                 return
             self._answer(lambda: handle(connect, change))
 
-        def _answer(self, work: Callable[[], dict[str, Any]]) -> None:
+        def _answer(self, work: Callable[[], Any]) -> None:
             try:
                 status, body = 200, work()
             except (ValueError, KeyError, TypeError, UnsafeCommandError) as err:

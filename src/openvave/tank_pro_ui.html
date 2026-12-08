@@ -26,6 +26,21 @@
   .param input[type=number] { width:100%; background:#2a2e36; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
   .shown { text-align:right; color:var(--dim); font-variant-numeric:tabular-nums; }
   label.vol { display:flex; gap:8px; align-items:center; }
+  nav { display:flex; gap:8px; padding:12px 20px 0; }
+  nav button, #reload { font:600 14px system-ui; padding:6px 14px; border-radius:6px; border:1px solid var(--line); background:#2a2e36; color:var(--text); cursor:pointer; }
+  nav button[aria-selected=true] { background:var(--on); border-color:var(--on); }
+  #presets { padding:20px; }
+  #presets[hidden], main[hidden] { display:none; }
+  .tools { display:flex; gap:12px; align-items:center; margin-bottom:12px; }
+  .tools input { flex:1; max-width:320px; background:#2a2e36; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  .wrap { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--dim); font-weight:600; position:sticky; top:0; background:var(--bg); }
+  tr.current td { color:var(--on); font-weight:600; }
+  tbody tr { cursor:pointer; }
+  tbody tr:hover td, tbody tr:focus td { background:#232730; }
+  td.dim { color:var(--dim); }
 </style>
 </head>
 <body>
@@ -35,7 +50,23 @@
   <span class="meta">BPM <span id="bpm"></span></span>
   <span id="status">conectando…</span>
 </header>
+<nav role="tablist">
+  <button role="tab" id="tab-current" aria-selected="true">Preset actual</button>
+  <button role="tab" id="tab-presets" aria-selected="false">Mis presets</button>
+</nav>
 <main id="chain"></main>
+<section id="presets" hidden>
+  <div class="tools">
+    <button id="reload">Leer los 120 presets</button>
+    <input id="filter" type="search" placeholder="Buscar por nombre, amp, gabinete…" aria-label="buscar">
+    <span id="pstatus" class="meta"></span>
+    <span class="meta">Clic en un preset para cargarlo (lo que no hayas guardado del actual se pierde)</span>
+  </div>
+  <div class="wrap"><table>
+    <thead><tr><th>Slot</th><th>Nombre</th><th>AMP</th><th>DS</th><th>CAB</th><th>Encendidos</th><th>VOL</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+</section>
 <script>
 // Ranges and units seen on the pedal (specs/protocol/tank-pro.md); others get a plain number box.
 function spec(block, model, name, values) {
@@ -69,7 +100,7 @@ async function call(path, body) {
 const change = c => call("/api/change", c);
 
 function render(p) {
-  $("name").textContent = p.name;
+  $("name").textContent = currentName = p.name;
   if (document.activeElement !== $("vol")) $("vol").value = p.volume;
   $("volv").textContent = p.volume;
   $("bpm").textContent = p.bpm;
@@ -111,12 +142,61 @@ function card(b, pos) {
   return el;
 }
 
+let presets = [], currentName = "";
+function showTab(which) {
+  $("tab-current").setAttribute("aria-selected", which === "current");
+  $("tab-presets").setAttribute("aria-selected", which === "presets");
+  $("chain").hidden = which !== "current";
+  $("presets").hidden = which !== "presets";
+  if (which === "presets" && !presets.length) loadPresets();
+}
+$("tab-current").onclick = () => showTab("current");
+$("tab-presets").onclick = () => showTab("presets");
+
+async function loadPresets() {
+  busy = true;
+  $("reload").disabled = true;
+  $("pstatus").textContent = "leyendo… (unos 6 s)";
+  try {
+    const r = await fetch("/api/presets");
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.status);
+    presets = data;
+    $("pstatus").textContent = `${data.length} presets · leídos ${new Date().toLocaleTimeString()}`;
+    renderPresets();
+  } catch (e) { $("pstatus").textContent = "error: " + e.message; }
+  finally { busy = false; $("reload").disabled = false; }
+}
+$("reload").onclick = loadPresets;
+$("filter").oninput = () => renderPresets();
+
+function renderPresets() {
+  const q = $("filter").value.toLowerCase();
+  const cell = (text, cls) => Object.assign(document.createElement("td"), { textContent:text ?? "—", className:cls || "" });
+  $("rows").replaceChildren(...presets
+    .filter(p => !q || [p.slot, p.name, p.amp, p.ds, p.cab].join(" ").toLowerCase().includes(q))
+    .map(p => {
+      const tr = document.createElement("tr");
+      if (p.name === currentName) tr.className = "current";
+      tr.tabIndex = 0;
+      tr.title = "Cargar " + p.slot + " en la pedalera";
+      tr.onclick = tr.onkeydown = e => {
+        if (e.type === "keydown" && e.key !== "Enter") return;
+        change({ kind:"load", index:p.index }).then(() => renderPresets());
+      };
+      tr.append(cell(p.slot), cell(p.name), cell(p.on.includes("AMP") ? p.amp : "(apagado)", p.on.includes("AMP") ? "" : "dim"),
+        cell(p.on.includes("DS") ? p.ds : "—", "dim"), cell(p.on.includes("CAB") ? p.cab : "—", "dim"),
+        cell(p.on.join(" · "), "dim"), cell(p.volume));
+      return tr;
+    }));
+}
+
 $("vol").oninput = () => { $("volv").textContent = $("vol").value; };
 $("vol").onchange = () => change({ kind:"volume", value:+$("vol").value });
 
 fetch("/api/models").then(r => r.json()).then(m => { models = m; call("/api/preset"); });
 // Follow changes made on the pedal by hand.
-setInterval(() => { if (!busy && !editing) call("/api/preset"); }, 3000);
+setInterval(() => { if (!busy && !editing && $("presets").hidden) call("/api/preset"); }, 3000);
 </script>
 </body>
 </html>

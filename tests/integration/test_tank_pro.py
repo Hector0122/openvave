@@ -34,7 +34,9 @@ NAK = bytes.fromhex("00 59 00 01 00 00 01 fe")
 ACK = bytes.fromhex("00 59 00 01 00 00 00 ff")
 BLANK = CAP.rx("stored preset 119 t4 0x0000B45C x388")[14:-1]
 GLOBAL = CAP.rx("global t4 0x20000000 x4")[14:-1]
-SELECT = build_write(WriteTarget.preset_select(3), b"\x01")
+_STORED_BODY = bytes.fromhex("04 00 00 00 00 01 00 00 41")  # one byte into stored preset 0
+STORED_WRITE = b"\x00\x59\x22\x09\x00\x00" + _STORED_BODY + bytes([~sum(_STORED_BODY) & 0xFF])
+TANK_G_LED = build_write(WriteTarget.led_colour(), b"\xff\x00\x00")
 posix = pytest.mark.skipif(sys.platform == "win32", reason="ALSA transport: POSIX file descriptors")
 
 
@@ -59,6 +61,10 @@ class Pedal:
             return self.identity
         body = frame[6:-1]
         address, length = int.from_bytes(body[1:5], "little"), int.from_bytes(body[5:8], "little")
+        if frame[2] == 0x22 and 0xE0000000 <= address < 0xE0000000 + PRESET_COUNT:
+            index = address - 0xE0000000
+            self.current = bytearray(self.stored[index * PRESET_SIZE : (index + 1) * PRESET_SIZE])
+            return ACK
         if frame[2] == 0x22 and 0x10000000 <= address < 0x10000000 + PRESET_SIZE:
             offset = address - 0x10000000
             self.current[offset : offset + length] = body[8:]
@@ -160,25 +166,27 @@ async def test_tank_g_session_refuses_a_tank_pro() -> None:
     assert fake.sent == [build_query()]
 
 
-async def test_tank_pro_session_refuses_a_tank_g_and_every_write() -> None:
+async def test_tank_pro_session_refuses_a_tank_g_and_other_writes() -> None:
     tank_g = FakeTransport({"query": (build_query(), load_capture(FW96_CONNECT).rx(QUERY))})
     with pytest.raises(HandshakeError, match="TANK-Gv2"):
         async with TankPro.over(tank_g):
             pass
     fake = FakeTransport({"query": (build_query(), CAP.rx(QUERY))})
     async with TankPro.over(fake) as pro:
-        with pytest.raises(UnsafeCommandError):
-            await pro._link._request(SELECT)
+        for frame in (STORED_WRITE, TANK_G_LED):
+            with pytest.raises(UnsafeCommandError):
+                await pro._link._request(frame)
     assert fake.sent == [build_query()]
 
 
 @posix
-async def test_usb_transport_never_sends_a_write(pedal: Pedal) -> None:
+async def test_usb_transport_never_sends_another_write(pedal: Pedal) -> None:
     transport = usb.AlsaMidiTransport(Path("x"))
     await transport.open()
     try:
-        with pytest.raises(UnsafeCommandError):
-            await transport.write(SELECT)
+        for frame in (STORED_WRITE, TANK_G_LED):
+            with pytest.raises(UnsafeCommandError):
+                await transport.write(frame)
     finally:
         await transport.close()
     assert pedal.commands == []
@@ -233,6 +241,14 @@ def test_ui_api_changes_the_pedal_and_shows_it(pedal: Pedal) -> None:
     try:
         with urllib.request.urlopen(base + "/", timeout=5) as page:
             assert b"TANK PRO" in page.read()
+        pedal.commands.clear()
+        with urllib.request.urlopen(base + "/api/presets", timeout=30) as reply:
+            rows = json.loads(reply.read())
+        assert len(rows) == PRESET_COUNT and set(pedal.commands) == {0x11, 0x23}  # reads only
+        assert (rows[0]["slot"], rows[0]["name"]) == ("1A", "P0")
+        assert (rows[119]["slot"], rows[119]["name"]) == ("30D", "P119")
+        assert post({"kind": "load", "index": 118})["name"] == "P118"
+        assert bytes(pedal.current) == _named(b"P118")
         shown = post({"kind": "value", "block": "AMP", "index": 0, "value": 30})
         amp = next(b for b in shown["blocks"] if b["block"] == "AMP")  # type: ignore[union-attr]
         assert pedal.current[160] == 30 and amp["params"][0]["value"] == 30
