@@ -173,7 +173,9 @@ Captured from M-EFCS on Android over Bluetooth (btsnoop log; the BLE link carrie
 `00 59` frames as USB, written to the vendor characteristic, replies as notifications):
 `captures/tankpro-fw40/20261208-ble-ir-upload.json`. The IR was a synthetic 44.1 kHz / 24-bit /
 mono file of 1024 samples, stored as CAB #58 (model 57); the pedal then listed it by its name.
-All writes are type **5** and each got the ACK.
+All writes are type **5** and each got the ACK. openvave sent the same sequence over **USB** the
+same day (file `openvave-prueba-ir.wav`, name `desde la PC`): the pedal showed CAB #58 as
+"desde la PC", so the frames work over USB as well.
 
 1. **File buffer**, type 5 at `0` × 6164 bytes, in chunks of 1015 (`0`, `0x3F7`, `0x7EE`, … the
    last one 74 bytes):
