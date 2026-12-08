@@ -49,7 +49,7 @@ DLY, REV.
 | 24–33 | always 0 | unknown | — |
 | 34 + p | u8 block index | block at chain position `p`; switches, models and values stay keyed by block, not position | confirmed: swapping WAH/FX1 gave `01 00 02 …`, swapping back `00 01 …`, swapping DLY/REV `… 09 08` |
 | 44 + i | u8, 0 off / 1 on | switch of block `i` | confirmed: WAH → 44, DS → 47, AMP → 48, DLY → 52, REV → 53, each 0→1, no other byte moved |
-| 54 + i | u8 model number | model of block `i`; changing it leaves the block's knobs unchanged | confirmed: AMP (58) 0→1→3 stepping the model list; DS (57) 0→6 |
+| 54 + i | u8 model number | model of block `i` | confirmed: AMP (58) 0→1→3 stepping the model list; DS (57) 0→6; MOD (61) 0→2 = Flanger |
 | 64 + 24·i + 2·k | i16 LE, value as on screen | value `k` (0–11) of block `i`; kept when the model changes | confirmed on AMP (below) |
 | 304–362 | mostly constant; in stored presets 321, 324 and 327 repeat byte 58 | unknown; 321 did not follow live AMP model changes | — |
 | 363 | u8 | probably the chain editor's cursor: 1 after swapping positions 0/1, 0 after swapping back, 8 after swapping positions 8/9; 0 in all 120 stored presets | observed |
@@ -98,8 +98,11 @@ The model byte is the number in the printed manual ("Effects Description") **min
 AMP and CAB lists are transcribed in `src/openvave/tank_pro_models.py`. WAH (14), FX1/FX2 (20 each,
 same list), EQ (8), MOD (20), DLY (27) and REV (18) come from the per-module pages of the official
 manual PDF (`manualf.oss-cn-hongkong.aliyuncs.com/manual/Combined-Effect-Pedals/TANK-PRO.pdf`), in
-the order those pages list them, with each effect's parameters. That order is checked only for
-model 0 of each block; the manual's summary table lists MOD in a different order. The manual's
+the order those pages list them, with each effect's parameters. That order is checked for model 0
+of each block and for MOD model 2 = Flanger (the manual's summary table, which lists MOD in a
+different order, is wrong for the pedal). Changing a MOD model resets the values to that model's
+defaults (Flanger: Speed 10, Depth 50, Fb 50, Mix 50, Sync 0, S-Bpm 80, all six matching the
+screen); changing an AMP or DS model keeps them. The manual's
 parameter lists can be short: it gives X-Wah only "Value" and Noise Gate++ only "Gate", while the
 screen shows Value/Gain/Level and Gate/Detect. Checked on the pedal:
 
