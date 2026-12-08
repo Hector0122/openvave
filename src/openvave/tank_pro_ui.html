@@ -30,6 +30,8 @@
   .btn.primary { border-color:var(--accent); }
   .btn.primary.armed { background:var(--accent); color:#fff; }
   .btn:disabled { opacity:.5; cursor:default; }
+  .modified { color:#ffb454; font-size:13px; font-weight:600; white-space:nowrap; }
+  #discard.armed { border-color:var(--err); color:var(--err); }
 
   nav { display:flex; gap:4px; padding:10px 20px 0; border-bottom:1px solid var(--line); }
   nav button { background:none; border:none; padding:10px 14px; color:var(--dim); font-weight:600; border-bottom:2px solid transparent; }
@@ -98,6 +100,9 @@
   .load-go .go:disabled { background:var(--panel2); border-color:var(--line); color:var(--dim); }
   .load-go .go.armed { background:#c0392b; border-color:#e74c3c; }
   .load .note { margin:0; color:var(--dim); font-size:12px; }
+  .usage { flex-basis:100%; order:1; font-size:13px; color:var(--dim); }
+  .usage.free { color:var(--ok); }
+  .usage.warn { color:#ffb454; }
   .t3k { margin-top:22px; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); display:flex; flex-direction:column; gap:10px; }
   .t3k .row { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; }
   .t3k h3 { margin:0; font-size:16px; }
@@ -151,6 +156,8 @@
   <div class="preset">
     <span id="slot" class="slot">—</span>
     <input id="name" maxlength="20" spellcheck="false" aria-label="Nombre del preset">
+    <span id="modified" class="modified" hidden title="Hay cambios sin guardar: se pierden si cargas otro preset">● sin guardar</span>
+    <button id="discard" class="btn" hidden>Descartar cambios</button>
     <button id="save" class="btn primary" disabled>Guardar</button>
   </div>
 </header>
@@ -294,6 +301,8 @@ function render() {
   $("save").disabled = false;
   if (!$("save").classList.contains("armed")) $("save").textContent = `Guardar en ${state.slot}`;
   $("bpm").textContent = state.bpm;
+  $("modified").hidden = !state.modified;
+  if (!$("discard").classList.contains("armed")) $("discard").hidden = !state.modified;
   $("vol").replaceChildren(knob({ label:"Volumen", value:state.volume, s:{ min:0, max:100, show:v => String(v) }, onSet:v => change({ kind:"volume", value:v }) }));
   const byName = Object.fromEntries(state.blocks.map(b => [b.block, b]));
   $("chain").replaceChildren(...state.chain.map(name => tile(byName[name])));
@@ -380,6 +389,7 @@ const LOADERS = {
     title:"Cargar tu propio NAM",
     help:"Reemplaza el ampli elegido y queda guardado en la pedalera, como “A2 Lite” en M-EFCS. Solo NAM A2 (el estándar de TONE3000); los A1 no funcionan." },
 };
+let usageAsked = false;  // the presets list is read once for the "libre / en N presets" marks
 const loading = { CAB:{ file:null, name:"", target:57 }, AMP:{ file:null, name:"", target:88 } };  // kept across the 3 s re-render
 const UPLOAD_ICON = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>`;
 function loadPanel(block) {
@@ -392,6 +402,7 @@ function loadPanel(block) {
     </div>
     <div class="load-go">
       <label class="field"><span>Guardar en</span><select class="model"></select></label>
+      <span class="usage" aria-live="polite"></span>
       <label class="field name"><span>Nombre en la pedalera</span><input type="text" maxlength="13" placeholder="13 letras máximo" spellcheck="false"></label>
       <button class="btn primary go" disabled></button>
     </div>
@@ -404,8 +415,22 @@ function loadPanel(block) {
   const name = box.querySelector("input[type=text]"), btn = box.querySelector("button.go");
   target.setAttribute("aria-label", `${L.place} que se reemplaza`); file.accept = L.accept;
   file.setAttribute("aria-label", `Archivo ${L.what} (${L.file})`); name.setAttribute("aria-label", `Nombre del ${L.what}`);
-  (models[block] || []).forEach((n, i) => target.add(new Option(`#${i + 1} · ${n}`, i)));
+  const users = i => presets.filter(p => p.uses && p.uses[block] === i);
+  (models[block] || []).forEach((n, i) => {
+    const tag = !presets.length ? "" : users(i).length ? ` — en ${users(i).length} preset${users(i).length > 1 ? "s" : ""}` : " — libre";
+    target.add(new Option(`#${i + 1} · ${n}${tag}`, i));
+  });
   target.value = my.target;
+  const usage = box.querySelector(".usage");
+  const showUsage = () => {
+    const u = users(my.target);
+    usage.className = "usage" + (presets.length && u.length ? " warn" : presets.length ? " free" : "");
+    usage.textContent = !presets.length ? "Revisando qué presets usan cada lugar…"
+      : !u.length ? `Libre: ningún preset usa el #${my.target + 1}.`
+      : `Ojo: lo usan ${u.slice(0, 4).map(p => `${p.slot} «${p.name}»`).join(", ")}${u.length > 4 ? ` y ${u.length - 4} más` : ""}; esos presets cambiarán de sonido.`;
+  };
+  showUsage();
+  if (!presets.length && !busy && !usageAsked) { usageAsked = true; loadPresets(); }  // once: 120 reads, about 6 s
   const label = () => `Cargar en #${my.target + 1}`;
   const ready = () => {
     btn.disabled = !my.file; btn.textContent = label();
@@ -421,7 +446,7 @@ function loadPanel(block) {
   };
   name.value = my.name; ready();
   name.oninput = () => { my.name = name.value; };
-  target.onchange = () => { my.target = +target.value; btn.classList.remove("armed"); ready(); };
+  target.onchange = () => { my.target = +target.value; btn.classList.remove("armed"); ready(); showUsage(); };
   file.onchange = () => take(file.files[0]);
   drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
   drop.ondragleave = () => drop.classList.remove("over");
@@ -511,6 +536,17 @@ async function openTone3000() {
 
 // ---------- save ----------
 $("name").oninput = () => { $("name").dataset.edited = $("name").value !== state?.name ? "1" : ""; };
+$("discard").onclick = async () => {
+  const btn = $("discard");
+  if (!btn.classList.contains("armed")) {
+    btn.classList.add("armed"); btn.textContent = `¿Regresar ${state.slot} a como está guardado? Sí`;
+    btn.timer = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = "Descartar cambios"; render(); }, 4000); return;
+  }
+  clearTimeout(btn.timer); btn.classList.remove("armed"); btn.textContent = "Descartar cambios";
+  await refresh({ kind:"load", index:state.index });
+  $("name").dataset.edited = "";
+  toast(`Cambios descartados: ${state.slot} está como lo guardaste.`);
+};
 $("save").onclick = async () => {
   const btn = $("save");
   if (!btn.classList.contains("armed")) {
@@ -535,7 +571,7 @@ $("t-edit").onclick = () => showTab("edit");
 $("t-list").onclick = () => showTab("list");
 async function loadPresets() {
   busy = true; $("reload").disabled = true; $("lstatus").textContent = "leyendo los 120 presets… (unos 6 s)";
-  try { presets = await api("/api/presets"); $("lstatus").textContent = `${presets.length} presets`; renderPresets(); }
+  try { presets = await api("/api/presets"); $("lstatus").textContent = `${presets.length} presets`; renderPresets(); busy = false; render(); }
   catch (e) { $("lstatus").textContent = "error: " + e.message; }
   finally { busy = false; $("reload").disabled = false; }
 }

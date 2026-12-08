@@ -89,6 +89,7 @@ def presets_json(stored: tuple[bytes, ...]) -> list[dict[str, Any]]:
                 "amp": found["AMP"]["model_name"],
                 "ds": found["DS"]["model_name"],
                 "cab": found["CAB"]["model_name"],
+                "uses": {block: found[block]["model"] for block in ("DS", "AMP", "CAB")},
             }
         )
     return rows
@@ -298,14 +299,16 @@ def handle(connect: Connect, change: dict[str, Any] | None) -> dict[str, Any]:
     elif change is not None and change.get("kind") == "nam" and "buffer" not in change:
         change = _nam_change(change, base64.b64decode(change["nam"]))
 
-    async def run() -> tuple[bytes, bytes]:
+    async def run() -> tuple[bytes, int, bytes]:
         async with connect() as pedal:
             if change is not None:
                 await _apply(pedal, change)
-            return await pedal.current_preset(), await pedal.global_block()
+            index = (await pedal.global_block())[1]
+            return await pedal.current_preset(), index, await pedal.read_stored(index)
 
-    data, global_block = asyncio.run(run())
-    return {**preset_json(data), "index": global_block[1], "slot": slot_label(global_block[1])}
+    data, index, stored = asyncio.run(run())
+    shown = {**preset_json(data), "index": index, "slot": slot_label(index)}
+    return {**shown, "modified": data != stored}  # unsaved edits: the slot holds something else
 
 
 def update_status() -> dict[str, Any]:

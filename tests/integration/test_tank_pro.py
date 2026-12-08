@@ -370,10 +370,13 @@ def test_ui_api_changes_the_pedal_and_shows_it(pedal: Pedal) -> None:
             rows = json.loads(reply.read())
         assert len(rows) == PRESET_COUNT and set(pedal.commands) == {0x11, 0x23}  # reads only
         assert (rows[0]["slot"], rows[0]["name"]) == ("1A", "P0")
+        assert set(rows[0]["uses"]) == {"DS", "AMP", "CAB"}  # models, to mark free IR/NAM slots
         assert (rows[119]["slot"], rows[119]["name"]) == ("30D", "P119")
         assert post({"kind": "load", "index": 118})["name"] == "P118"
         assert bytes(pedal.current) == _named(b"P118")
+        assert post({"kind": "load", "index": 4})["modified"] is False  # just loaded: as stored
         shown = post({"kind": "value", "block": "AMP", "index": 0, "value": 30})
+        assert shown["modified"] is True  # an unsaved edit
         amp = next(b for b in shown["blocks"] if b["block"] == "AMP")  # type: ignore[union-attr]
         assert pedal.current[160] == 30 and amp["params"][0]["value"] == 30
         shown = post({"kind": "switch", "block": "REV", "on": True})
