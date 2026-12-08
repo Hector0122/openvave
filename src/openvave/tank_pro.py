@@ -27,6 +27,8 @@ NAME_SIZE = 20
 """Bytes 0–19 of a preset: ASCII name padded with NUL."""
 BLOCKS = ("WAH", "FX1", "FX2", "DS", "AMP", "CAB", "EQ", "MOD", "DLY", "REV")
 """The 10 effect blocks in panel order: block ``i`` is switched at ``44 + i``, model ``54 + i``."""
+ORDER_OFFSET = 34
+"""Bytes 34–43: the chain, one block index per position (``00 01 … 09`` = panel order)."""
 SWITCH_OFFSET = 44
 MODEL_OFFSET = 54
 PARAMS_OFFSET = 64
@@ -84,6 +86,11 @@ def block_values(data: bytes, index: int) -> tuple[int, ...]:
 def _model_name(block: str, model: int) -> str | None:
     names = MODELS.get(block, ())
     return names[model] if model < len(names) else None
+
+
+def chain(data: bytes) -> list[str]:
+    """Block names in signal-chain order."""
+    return [BLOCKS[b] for b in data[ORDER_OFFSET : ORDER_OFFSET + len(BLOCKS)]]
 
 
 def blocks(data: bytes) -> list[dict[str, Any]]:

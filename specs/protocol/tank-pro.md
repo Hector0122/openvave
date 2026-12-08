@@ -47,11 +47,12 @@ DLY, REV.
 | 20–21 | u16 LE | preset volume (VOL on the home screen) | confirmed: 60→23 |
 | 22–23 | u16 LE | preset tempo (BPM); the MOD and DLY S-Bpm values (240, 264) follow it | confirmed: 80→120 in TAP, all three moved; leaving with HOME reverted all three to 80 |
 | 24–33 | always 0 | unknown | — |
-| 34–43 | always `00 01 … 09` | unknown; perhaps the order of 10 blocks | hypothesis |
+| 34 + p | u8 block index | block at chain position `p`; switches, models and values stay keyed by block, not position | confirmed: swapping WAH/FX1 gave `01 00 02 …`, swapping back `00 01 …`, swapping DLY/REV `… 09 08` |
 | 44 + i | u8, 0 off / 1 on | switch of block `i` | confirmed: WAH → 44, DS → 47, AMP → 48, DLY → 52, REV → 53, each 0→1, no other byte moved |
 | 54 + i | u8 model number | model of block `i`; changing it leaves the block's knobs unchanged | confirmed: AMP (58) 0→1→3 stepping the model list; DS (57) 0→6 |
 | 64 + 24·i + 2·k | i16 LE, value as on screen | value `k` (0–11) of block `i`; kept when the model changes | confirmed on AMP (below) |
-| 304–363 | mostly constant; 321, 324 and 327 always repeat byte 58 | unknown | — |
+| 304–362 | mostly constant; in stored presets 321, 324 and 327 repeat byte 58 | unknown; 321 did not follow live AMP model changes | — |
+| 363 | u8 | probably the chain editor's cursor: 1 after swapping positions 0/1, 0 after swapping back, 8 after swapping positions 8/9; 0 in all 120 stored presets | observed |
 | 364–367 | always ASCII `NGD4` | unknown | — |
 | 368–387 | always 0 | unknown | — |
 

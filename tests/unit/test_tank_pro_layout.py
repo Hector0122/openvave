@@ -1,6 +1,6 @@
 """Byte map of a TANK PRO preset, as confirmed by moving controls on fw 40 (tank-pro.md)."""
 
-from openvave.tank_pro import PRESET_SIZE, block_values, blocks
+from openvave.tank_pro import PRESET_SIZE, block_values, blocks, chain
 
 
 def test_blocks_reads_switch_and_model_per_panel_position() -> None:
@@ -90,3 +90,9 @@ def test_model_names_follow_the_manual_numbering_minus_one() -> None:
     assert got[4]["model_name"] == "CT-RAND666-DS"
     assert got[5]["model_name"] is None
     assert got[0]["model_name"] is None  # WAH: no list yet
+
+
+def test_chain_order() -> None:
+    data = bytearray(PRESET_SIZE)
+    data[34:44] = bytes([0, 1, 2, 3, 4, 5, 6, 7, 9, 8])  # DLY and REV swapped
+    assert chain(bytes(data))[-2:] == ["REV", "DLY"]
