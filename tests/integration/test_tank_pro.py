@@ -22,7 +22,14 @@ from openvave.errors import (
     ProtocolError,
     UnsafeCommandError,
 )
-from openvave.protocol import WriteTarget, build_query, build_write, decode_frame, parse_identity
+from openvave.protocol import (
+    WriteTarget,
+    build_query,
+    build_write,
+    decode_frame,
+    parse_identity,
+    tank_pro_writes,
+)
 from openvave.session import TankG
 from openvave.tank_pro import PRESET_COUNT, PRESET_SIZE, TankPro, preset_name, stored_preset
 from openvave.transport import usb
@@ -379,6 +386,106 @@ def test_ui_loads_an_ir_into_cab_58_and_selects_it(pedal: Pedal) -> None:
         with pytest.raises((ValueError, UnsafeCommandError)):
             tank_pro_ui.handle(TankPro.connect_usb, bad)
     assert pedal.ir_frames == []
+
+
+@posix
+def test_tone3000_sign_in_then_load_the_chosen_ir(
+    pedal: Pedal, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    import wave
+
+    from openvave import tank_pro_ui, tone3000
+
+    samples, _ = ir_upload()
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(3)
+        wav.setframerate(44100)
+        wav.writeframes(b"".join(s.to_bytes(3, "little", signed=True) for s in samples))
+    calls: list[tuple[str, dict[str, str] | None, str | None]] = []
+
+    def fake(method: str, url: str, form: dict[str, str] | None, token: str | None) -> bytes:
+        calls.append((url, form, token))
+        if url.endswith("/oauth/token"):
+            return json.dumps(
+                {"access_token": "A", "refresh_token": "R", "expires_in": 60}
+            ).encode()
+        if url.endswith("/tones/5"):
+            user = {"username": "cabguy"}
+            return json.dumps(
+                {"id": 5, "title": "Mesa 4x12", "user": user, "license": "cc-by"}
+            ).encode()
+        if "/models?tone_id=5" in url:
+            model = {"id": 7, "name": "SM57 Cañón", "model_url": "https://www.tone3000.com/f/7"}
+            return json.dumps({"data": [model], "total_pages": 1}).encode()
+        if url == "https://www.tone3000.com/f/7":
+            return out.getvalue()
+        raise AssertionError(url)
+
+    (tmp_path / "openvave").mkdir()
+    (tmp_path / "openvave" / "tone3000.json").write_text('{"client_id": "t3k_pub_TEST"}')
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("OPENVAVE_BACKUP_DIR", str(tmp_path / "backups"))
+    monkeypatch.setattr(tank_pro_ui, "ACCOUNT", tone3000.Account(fake, tmp_path / "openvave"))
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args: object, **kwargs: object) -> None:
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+    server = tank_pro_ui.serve(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def go(path: str) -> str:
+        with pytest.raises(urllib.error.HTTPError) as err:
+            opener.open(base + path, timeout=5)
+        assert err.value.code == 302
+        return str(err.value.headers["Location"])
+
+    try:
+        # 1. the button sends the user to TONE3000's Select page with a fresh state
+        login = urllib.parse.urlsplit(go("/tone3000/login?format=ir"))
+        query = dict(urllib.parse.parse_qsl(login.query))
+        assert login.netloc == "www.tone3000.com" and query["prompt"] == "select_tone"
+        assert query["redirect_uri"] == f"{base}/tone3000/callback"
+        # 2. a callback this app did not start is refused, and no token is asked for
+        with pytest.raises(urllib.error.HTTPError) as err:
+            opener.open(base + "/tone3000/callback?state=FORGED&code=X&tone_id=5", timeout=5)
+        assert err.value.code == 502 and calls == []
+        # 3. TONE3000 comes back with the pick: sign in, then show the tone in the app
+        back = f"/tone3000/callback?state={query['state']}&code=CODE&tone_id=5"
+        assert go(back) == "/#t3k=5"
+        assert calls[0][1] is not None and calls[0][1]["code"] == "CODE"
+        with urllib.request.urlopen(base + "/api/tone3000/tone?id=5", timeout=5) as reply:
+            tone = json.loads(reply.read())
+        assert tone["creator"] == "cabguy" and tone["models"][0]["id"] == 7
+        with urllib.request.urlopen(base + "/tone3000.svg", timeout=5) as logo:
+            assert b"<svg" in logo.read()
+    finally:
+        server.shutdown()
+        server.server_close()
+    # 4. load the chosen file into CAB #11: downloaded with the token, stored, attributed
+    change = {"kind": "t3k_ir", "model": 10, "tone_id": 5, "model_id": 7}
+    shown = tank_pro_ui.handle(TankPro.connect_usb, change)
+    assert calls[-1] == ("https://www.tone3000.com/f/7", None, "A")
+    header = next(
+        f for f in pedal.ir_frames if f[11:14] == b"\x14\x00\x00"
+    )  # the 20-byte name write
+    assert header[14:32] == b"CAB\0SM57 Canon\0\0\0\0"
+    assert pedal.ir_frames[-1] == tank_pro_writes.build_ir_store(10)
+    assert pedal.current[59] == 10
+    assert next(b for b in shown["blocks"] if b["block"] == "CAB")["model"] == 10
+    (log,) = (tmp_path / "backups").glob("tone3000-loaded.jsonl")
+    entry = json.loads(log.read_text())
+    assert (entry["cab"], entry["creator"], entry["license"]) == (11, "cabguy", "cc-by")
+    with pytest.raises(ValueError):  # a file that is not part of the tone
+        tank_pro_ui.handle(TankPro.connect_usb, {**change, "model_id": 8})
 
 
 # -- session and CLI over the simulated device ------------------------------------------------

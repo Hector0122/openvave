@@ -10,14 +10,18 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import html
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
+import urllib.parse
 import urllib.request
 import webbrowser
 from collections.abc import Callable
@@ -28,6 +32,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from openvave import tone3000
 from openvave.errors import OpenvaveError, UnsafeCommandError
 from openvave.tank_pro import (
     NAME_TABLES,
@@ -132,9 +137,8 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
         await pedal.save_current(index, change.get("name"))
     elif kind == "ir":
         model = int(change["model"])
-        await pedal.load_ir(
-            model, str(change["name"]), read_ir_wav(base64.b64decode(change["wav"]))
-        )
+        samples = change.get("samples") or read_ir_wav(base64.b64decode(change["wav"]))
+        await pedal.load_ir(model, str(change["name"]), samples)
         await pedal.set_model("CAB", model)  # so it sounds now in the current preset
     elif kind == "volume":
         await pedal.set_volume(int(change["value"]))
@@ -162,8 +166,45 @@ def _keep(index: int, old: bytes) -> Path:
     return path
 
 
+ACCOUNT = tone3000.Account()
+
+
+def ir_name(text: str) -> str:
+    """A name the pedal can show: printable ASCII (accents dropped: ñ → n), 13 characters."""
+    plain = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in plain if c.isascii() and c.isprintable()).strip()[:13]
+
+
+def _from_tone3000(change: dict[str, Any]) -> dict[str, Any]:
+    """Turn a ``t3k_ir`` change into an ``ir`` one: download the chosen file (before the USB
+    session opens) and note its creator and license."""
+    tone = tone3000.tone_with_models(ACCOUNT, int(change["tone_id"]))
+    chosen = next((m for m in tone["models"] if m["id"] == int(change["model_id"])), None)
+    if chosen is None:
+        raise ValueError("that file is not part of the tone")
+    samples = read_ir_wav(ACCOUNT.download(chosen["url"]))
+    name = ir_name(str(change.get("name") or chosen["name"] or tone["title"])) or "TONE3000"
+    from openvave.cli.files import default_backup_dir
+
+    tone3000.keep_attribution(
+        {
+            "cab": int(change["model"]) + 1,
+            "name": name,
+            "tone": tone["title"],
+            "file": chosen["name"],
+            "creator": tone["creator"],
+            "license": tone["license"],
+            "url": tone["url"],
+        },
+        default_backup_dir(),
+    )
+    return {"kind": "ir", "model": int(change["model"]), "name": name, "samples": samples}
+
+
 def handle(connect: Connect, change: dict[str, Any] | None) -> dict[str, Any]:
     """Apply ``change`` (if any) and return the preset read back afterwards."""
+    if change is not None and change.get("kind") == "t3k_ir":
+        change = _from_tone3000(change)
 
     async def run() -> tuple[bytes, bytes]:
         async with connect() as pedal:
@@ -194,9 +235,25 @@ def apply_update() -> dict[str, Any]:
 
 
 def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
+    pending: dict[str, str] = {}  # OAuth state → PKCE verifier, for sign-ins this app started
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
-            if self.path == "/":
+            url = urllib.parse.urlsplit(self.path)
+            query = urllib.parse.parse_qs(url.query)
+            if url.path.startswith("/tone3000/"):
+                try:
+                    self._tone3000(url.path, query)
+                except OpenvaveError as err:
+                    message = f'<p>{html.escape(str(err))}</p><p><a href="/">Volver</a></p>'
+                    self._send(502, message.encode(), "text/html; charset=utf-8")
+            elif url.path == "/api/tone3000/tone":
+                tone_id = int(query.get("id", ["0"])[0])
+                self._answer(lambda: tone3000.tone_with_models(ACCOUNT, tone_id))
+            elif url.path == "/tone3000.svg":
+                logo = files("openvave").joinpath("tone3000_logo.svg").read_bytes()
+                self._send(200, logo, "image/svg+xml")
+            elif self.path == "/":
                 page = files("openvave").joinpath("tank_pro_ui.html").read_bytes()
                 self._send(200, page, "text/html; charset=utf-8")
             elif self.path == "/icon.svg":
@@ -236,6 +293,39 @@ def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
                 self._send(400, b'{"error": "body is not JSON"}', "application/json")
                 return
             self._answer(lambda: handle(connect, change))
+
+        def _tone3000(self, path: str, query: dict[str, list[str]]) -> None:
+            """Sign in and pick a tone on TONE3000's page, then come back to the app."""
+            redirect = f"http://127.0.0.1:{self.server.server_port}/tone3000/callback"  # type: ignore[attr-defined]
+            if path == "/tone3000/login":
+                state = secrets.token_urlsafe(16)
+                verifier, challenge = tone3000.pkce()
+                pending[state] = verifier
+                fmt = query.get("format", ["ir"])[0]
+                client = tone3000.client_id()
+                self._go(tone3000.select_url(client, redirect, state, challenge, fmt))
+            elif path == "/tone3000/callback":
+                verifier = pending.pop(query.get("state", [""])[0], "")
+                if not verifier:  # not a sign-in this app started
+                    raise tone3000.Tone3000Error(
+                        "respuesta de TONE3000 inesperada; vuelve a intentar"
+                    )
+                if "error" in query:
+                    raise tone3000.Tone3000Error(f"TONE3000: {query['error'][0]}")
+                if "code" in query:
+                    ACCOUNT.sign_in(query["code"][0], verifier, redirect)
+                tone = query.get("tone_id", [""])[0]
+                self._go(
+                    f"/#t3k={int(tone)}" if tone.isdigit() and "canceled" not in query else "/"
+                )
+            else:
+                self._send(404, b"not found", "text/plain")
+
+        def _go(self, location: str) -> None:
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def _answer(self, work: Callable[[], Any]) -> None:
             try:
