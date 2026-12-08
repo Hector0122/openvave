@@ -3,23 +3,18 @@
 0.7.0 adds the simulated pedal, the front panel as data with the group enabled state, and the
 strict preset position helpers. Its section must open with a summary, name every new public name,
 say that GATE's rule is ``documented``, keep ``schema_version`` 2 and say that no pedal was
-needed; the version printed by ``openvave --version`` must match it.
+needed. (The version checks moved to the 0.8.0 test.)
 """
 
 from __future__ import annotations
 
 import re
-import tomllib
 from pathlib import Path
 
 import pytest
 
-import openvave
-from openvave.cli import main
-
 ROOT = Path(__file__).resolve().parents[2]
 CHANGELOG = ROOT / "CHANGELOG.md"
-PYPROJECT = ROOT / "pyproject.toml"
 
 VERSION = "0.7.0"
 NAMES = [
@@ -88,14 +83,3 @@ def test_tested_without_a_pedal() -> None:
 def test_spec007_names_stay_in_060() -> None:
     assert "Added (spec 007 US4)" not in _section(VERSION)
     assert "Added (spec 007 US4)" in _section("0.6.0")
-
-
-def test_versions_agree() -> None:
-    assert openvave.__version__ == VERSION
-    with PYPROJECT.open("rb") as fh:
-        assert tomllib.load(fh)["project"]["version"] == VERSION
-
-
-def test_cli_version(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--version"]) == 0
-    assert VERSION in capsys.readouterr().out

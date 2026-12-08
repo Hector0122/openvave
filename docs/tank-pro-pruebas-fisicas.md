@@ -8,12 +8,14 @@ automáticas usan una pedalera simulada). Marca cada una al hacerla y avisa si a
 | Para | Lugar | Nota |
 |---|---|---|
 | Probar sonido y guardar | **Preset 30D** | Ábrelo en "Mis presets" antes de empezar |
-| NAM | **AMP #89** | Lugar de pruebas principal |
+| NAM | **AMP #89** | Tiene tu SVT-GAIN4: sirve para la prueba 1 (ver abajo) |
 | NAM, segundo número | **AMP #83** | Para confirmar que la app guarda en el número correcto |
 | IR | **CAB #58** | Lugar de pruebas principal (#57 también está libre) |
 
 Revisado el 2026-12-08 leyendo los 120 presets. Si luego usas alguno de estos lugares en un
-preset tuyo, elige otro libre: AMP #71, #72, #73, #77, #81, #82.
+preset tuyo, elige otro que ningún preset use. **Ojo:** "sin usar" no quiere decir vacío: el
+#77 (FLOYD-STUDIO) y el #89 (SVT-GAIN4) tienen capturas tuyas. Los de fábrica sin usar son #71,
+#72, #73, #81 y #82.
 
 **Ojo:** cargar un IR o un NAM reemplaza para siempre el modelo de fábrica de ese lugar. La app no
 lo puede leer de vuelta, así que prueba solo en los lugares de la tabla.
@@ -29,10 +31,11 @@ lo puede leer de vuelta, así que prueba solo en los lugares de la tabla.
 
 ### NAM (ampli)
 
-- [ ] **1. NAM desde archivo, AMP #89.** El SD-1 ya está cargado desde la app (2026-12-08);
-  falta escucharlo.
-  - Haz esto: en el preset 30D, elige el AMP #89 y toca.
-  - Debe pasar: suena como overdrive SD-1, igual que cuando lo subiste con M-EFCS.
+- [ ] **1. NAM cargado por la app, AMP #89 (con el bajo).** El 2026-12-08 la app volvió a cargar
+  tu SVT-GAIN4 desde TONE3000 en el #89 (ahí estuvo un rato el SD-1 de prueba). Falta escucharlo.
+  - Haz esto: carga el 2A, cambia el AMP al #89 (SVT-GAIN4) y toca; luego al #90 (SVT-GAIN5, el
+    del preset). No guardes; "Descartar cambios" lo deja como estaba.
+  - Debe pasar: el #89 suena un poco más limpio que el #90, con el mismo volumen más o menos.
   - Avísame si hay silencio, ruido, un volumen muy distinto o un sonido roto.
 - [ ] **2. NAM en otro número, AMP #83.**
   - Haz esto: bloque AMP → "Cargar NAM", elige `Descargas/Boss SD-1 L-10 T-5 D-0 TTSV10.nam`,

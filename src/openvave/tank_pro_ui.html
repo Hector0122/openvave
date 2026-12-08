@@ -410,7 +410,7 @@ const LOADERS = {
     title:"Cargar tu propio NAM",
     help:"Reemplaza el ampli elegido y queda guardado en la pedalera, como “A2 Lite” en M-EFCS. Solo NAM A2 (el estándar de TONE3000); los A1 no funcionan." },
 };
-let usageAsked = false;  // the presets list is read once for the "libre / en N presets" marks
+let usageAsked = false;  // the presets list is read once for the "sin usar / en N presets" marks
 const loading = { CAB:{ file:null, name:"", target:57 }, AMP:{ file:null, name:"", target:88 } };  // kept across the 3 s re-render
 const UPLOAD_ICON = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>`;
 function loadPanel(block) {
@@ -449,7 +449,7 @@ function loadPanel(block) {
   file.setAttribute("aria-label", `Archivo ${L.what} (${L.file})`); name.setAttribute("aria-label", `Nombre del ${L.what}`);
   const users = i => presets.filter(p => p.uses && p.uses[block] === i);
   (models[block] || []).forEach((n, i) => {
-    const tag = !presets.length ? "" : users(i).length ? ` — en ${users(i).length} preset${users(i).length > 1 ? "s" : ""}` : " — libre";
+    const tag = !presets.length ? "" : users(i).length ? ` — en ${users(i).length} preset${users(i).length > 1 ? "s" : ""}` : " — sin usar";
     target.add(new Option(`#${i + 1} · ${n}${tag}`, i));
   });
   target.value = my.target;
@@ -458,7 +458,7 @@ function loadPanel(block) {
     const u = users(my.target);
     usage.className = "usage" + (presets.length && u.length ? " warn" : presets.length ? " free" : "");
     usage.textContent = !presets.length ? "Revisando qué presets usan cada lugar…"
-      : !u.length ? `Libre: ningún preset usa el #${my.target + 1}.`
+      : !u.length ? `Ningún preset usa el #${my.target + 1}, pero lo que tiene ahora («${(models[block] || [])[my.target] || "?"}») se borra para siempre. Si es una captura que quieres conservar, elige otro número.`
       : `Ojo: lo usan ${u.slice(0, 4).map(p => `${p.slot} «${p.name}»`).join(", ")}${u.length > 4 ? ` y ${u.length - 4} más` : ""}; esos presets cambiarán de sonido.`;
   };
   showUsage();

@@ -337,7 +337,8 @@ a mono PCM WAV (16/24/32-bit; other rates than 44.1 kHz are converted keeping th
 cut to 2048 samples) as the CAB model chosen (it replaces
 that cabinet permanently and the old one cannot be read back) and selects it in the current preset.
 The header marks unsaved edits ("● sin guardar") and offers "Descartar cambios" (reloads the slot).
-The IR/NAM target list marks each model "libre" or "en N presets" and names the presets that use
+The IR/NAM target list marks each model "sin usar" (no preset uses it; what it holds is still
+replaced) or "en N presets" and names the presets that use
 the chosen one. In the AMP block, "Cargar NAM" stores a NAM **A2** model (the TONE3000 standard; A1 files are
 refused) in the AMP model chosen, converted as M-EFCS's "A2 Lite" import does, and selects it.
 Model lists show the pedal's own names, so a CAB loaded with an IR shows the IR's name.

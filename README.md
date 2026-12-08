@@ -39,8 +39,11 @@ driven by [Spec Kit](https://github.com/github/spec-kit).
 Tested firmware: **96**. Other versions still work but print a `warning:` line on stderr, and every
 write on them needs `--experimental`.
 
-The **TANK PRO** (firmware 40) can be read, never written, over USB on Linux: `openvave info --usb`,
-`preset dump --usb`, `preset backup --usb` ([protocol notes](specs/protocol/tank-pro.md)).
+The **TANK PRO** (firmware 40) is read over USB on Linux (`openvave info --usb`,
+`preset dump --usb`, `preset backup --usb`), and version 0.8.0 adds its own app,
+`openvave ui --usb`: live editing, organizing the 120 presets, and loading IRs and NAM A2 models
+(also from TONE3000), with only allowlisted writes and a backup before any stored slot changes
+([app](docs/cli-reference.md#ui), [protocol notes](specs/protocol/tank-pro.md)).
 
 ## Documentation
 
