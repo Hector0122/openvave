@@ -38,7 +38,7 @@ def test_amp_params_are_named_in_screen_order() -> None:
         "Treble": 50, "Reso": 40, "Pres": 70, "Bright": 60,
     }  # fmt: skip
     assert block_values(bytes(data), 0)[0] == -5
-    assert got[0]["params"] == {}  # WAH not mapped yet
+    assert got[0]["params"] == {"Value": -5, "Gain": 0, "Level": 0}
 
 
 def test_dly_and_rev_params() -> None:

@@ -33,6 +33,7 @@ PARAMS_PER_BLOCK = 12
 """Block ``i`` keeps 12 signed 16-bit LE values at ``64 + 24·i``; the model only names them."""
 _PREAMP = ("Gain", "Level", "Bass", "Middle", "Treble", "Reso", "Pres", "Bright")
 PARAM_NAMES: dict[str, tuple[str, ...]] = {
+    "WAH": ("Value", "Gain", "Level"),
     "DS": _PREAMP,
     "AMP": _PREAMP,
     "CAB": ("Level", "Lcut", "Hcut"),  # Lcut in Hz, Hcut in 100 Hz

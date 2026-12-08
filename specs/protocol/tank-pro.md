@@ -59,6 +59,9 @@ DLY, REV.
 
 | Block | Offset | k | Parameter | Range | How confirmed |
 |---|---|---|---|---|---|
+| WAH | 64 | 0 | Value (pedal position) | 0–100? | 50→75 |
+| WAH | 66 | 1 | Gain | 0–100? | screen order only |
+| WAH | 68 | 2 | Level | 0–100? | 50→64 |
 | DS | 136 + 2·k | 0–7 | same 8 as AMP: Gain, Level, Bass, Middle, Treble, Reso, Pres, Bright | 0–100? | Middle (142) 50→80, Pres (148) 50→70; names from screen |
 | AMP | 160 | 0 | Gain | 0–100? | 50→70 on screen, only 160 moved |
 | AMP | 162 | 1 | Level | 0–100? | 50→80 |
@@ -95,6 +98,7 @@ DLY, REV.
 | AMP | 0 | CT-RJ20-CL |
 | AMP | 1 | CT-JIM11-OD |
 | AMP | 3 | CT-RAND666-DS |
+| WAH | 0 | X-Wha |
 | DS | 6 | CT-BOSS-OD |
 | CAB | 0 | RonaldJC120-C |
 | EQ | 0 | Guitar EQ 6 |
