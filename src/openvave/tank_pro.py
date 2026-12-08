@@ -1,7 +1,8 @@
-"""``TankPro``: a read-only session with an M-VAVE TANK PRO (``specs/protocol/tank-pro.md``).
+"""``TankPro``: a session with an M-VAVE TANK PRO (``specs/protocol/tank-pro.md``).
 
 The TANK PRO speaks the Tank-G's frames but stores different data: 120 presets of 388 bytes with
-no image header. Nothing here uses the Tank-G byte map, and there is no write method.
+no image header. Nothing here uses the Tank-G byte map. The only writes change one control of the
+current preset, never saved (:mod:`openvave.protocol.tank_pro_writes`).
 """
 
 from __future__ import annotations
@@ -14,9 +15,15 @@ from typing import Any
 from openvave._jsonform import hex_bytes, identity_json
 from openvave.errors import HandshakeError, ProtocolError, UnsafeCommandError
 from openvave.models import DeviceIdentity, DeviceInfo
-from openvave.protocol.commands import ReadTarget, build_raw_read, parse_raw_reply
+from openvave.protocol.commands import (
+    ReadTarget,
+    build_raw_read,
+    parse_raw_reply,
+    parse_write_reply,
+)
 from openvave.protocol.frame import QUERY, READ, decode_frame
 from openvave.protocol.identity import TANK_PRO_NAME
+from openvave.protocol.tank_pro_writes import VALUES, VOLUME, build_edit_write, is_edit_write
 from openvave.session import DEFAULT_TIMEOUT, TankG
 from openvave.tank_pro_models import EFFECTS, MODELS
 from openvave.transport import Transport
@@ -150,20 +157,22 @@ class TankProBackup:
 
 
 class _Link(TankG):
-    """The Tank-G session's request plumbing, for a TANK PRO and for queries and reads only."""
+    """The Tank-G session's request plumbing, for a TANK PRO: queries, reads and
+    allowlisted edit-buffer writes only."""
 
     def _check_model(self, identity: DeviceIdentity) -> None:
         if identity.name != TANK_PRO_NAME:
             raise HandshakeError(f"this pedal is a {identity.name}, not a {TANK_PRO_NAME}")
 
     async def _request(self, frame: bytes) -> bytes:
-        if decode_frame(frame).command not in (QUERY, READ):
-            raise UnsafeCommandError("writes to a TANK PRO are blocked; frame not sent")
+        if decode_frame(frame).command not in (QUERY, READ) and not is_edit_write(frame):
+            raise UnsafeCommandError("only edit-buffer control writes reach a TANK PRO; not sent")
         return await super()._request(frame)
 
 
 class TankPro:
-    """``async with TankPro.connect_usb() as pedal``: identify, read and back up. No writes."""
+    """``async with TankPro.connect_usb() as pedal``: identify, read, back up, and change one
+    control of the current preset (never saved; see :mod:`openvave.protocol.tank_pro_writes`)."""
 
     def __init__(self, link: _Link) -> None:
         self._link = link
@@ -219,6 +228,26 @@ class TankPro:
     async def current_preset(self) -> bytes:
         """The 388 bytes of the current preset buffer."""
         return await self._read(CURRENT_PRESET)
+
+    async def _write(self, offset: int, data: bytes) -> None:
+        parse_write_reply(await self._link._request(build_edit_write(offset, data)))
+
+    async def set_switch(self, block: str, on: bool) -> None:
+        """Turn a block of the current preset on or off (not saved)."""
+        await self._write(SWITCH_OFFSET + BLOCKS.index(block), bytes([int(on)]))
+
+    async def set_value(self, block: str, index: int, value: int) -> None:
+        """Set value ``index`` (0–11) of a block in the current preset (raw, as stored; not
+        saved)."""
+        if not 0 <= index < PARAMS_PER_BLOCK:
+            raise ValueError(f"value index must be 0–{PARAMS_PER_BLOCK - 1}, got {index}")
+        offset = PARAMS_OFFSET + 2 * PARAMS_PER_BLOCK * BLOCKS.index(block) + 2 * index
+        assert offset in VALUES
+        await self._write(offset, value.to_bytes(2, "little", signed=True))
+
+    async def set_volume(self, volume: int) -> None:
+        """Set the current preset's volume, 0–100 (not saved)."""
+        await self._write(VOLUME, volume.to_bytes(2, "little", signed=True))
 
     async def backup(self) -> TankProBackup:
         """Read all 120 stored presets twice; :class:`ProtocolError` (``backup_mismatch``) if

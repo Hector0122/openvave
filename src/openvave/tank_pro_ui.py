@@ -1,0 +1,117 @@
+"""``openvave ui --usb``: a local web page to see and change the TANK PRO's current preset.
+
+Serves one page and a small JSON API on 127.0.0.1. Every request opens its own USB session, so the
+pedal stays usable by hand between requests. Changes are never saved on the pedal.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from importlib.resources import files
+from typing import Any
+
+from openvave.errors import OpenvaveError, UnsafeCommandError
+from openvave.tank_pro import BLOCKS, TankPro, blocks, chain, describe_model, preset_name
+
+Connect = Callable[[], TankPro]
+
+
+def preset_json(data: bytes) -> dict[str, Any]:
+    """The current preset as the page shows it."""
+    found = blocks(data)
+    for block in found:
+        _, names = describe_model(block["block"], block["model"])
+        block["params"] = [
+            {"index": k, "name": name, "value": block["params"][name]}
+            for k, name in enumerate(names)
+        ]
+    return {
+        "name": preset_name(data),
+        "volume": int.from_bytes(data[20:22], "little"),
+        "bpm": int.from_bytes(data[22:24], "little"),
+        "chain": chain(data),
+        "blocks": found,
+    }
+
+
+async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
+    kind = change.get("kind")
+    if kind == "switch":
+        await pedal.set_switch(_block(change), bool(change["on"]))
+    elif kind == "value":
+        await pedal.set_value(_block(change), int(change["index"]), int(change["value"]))
+    elif kind == "volume":
+        await pedal.set_volume(int(change["value"]))
+    else:
+        raise ValueError(f"unknown change {kind!r}")
+
+
+def _block(change: dict[str, Any]) -> str:
+    block = change.get("block")
+    if block not in BLOCKS:
+        raise ValueError(f"unknown block {block!r}")
+    return str(block)
+
+
+def handle(connect: Connect, change: dict[str, Any] | None) -> dict[str, Any]:
+    """Apply ``change`` (if any) and return the preset read back afterwards."""
+
+    async def run() -> bytes:
+        async with connect() as pedal:
+            if change is not None:
+                await _apply(pedal, change)
+            return await pedal.current_preset()
+
+    return preset_json(asyncio.run(run()))
+
+
+def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/":
+                page = files("openvave").joinpath("tank_pro_ui.html").read_bytes()
+                self._send(200, page, "text/html; charset=utf-8")
+            elif self.path == "/api/preset":
+                self._answer(lambda: handle(connect, None))
+            else:
+                self._send(404, b"not found", "text/plain")
+
+        def do_POST(self) -> None:  # noqa: N802
+            if self.path != "/api/change":
+                self._send(404, b"not found", "text/plain")
+                return
+            try:
+                change = json.loads(self.rfile.read(int(self.headers["Content-Length"] or 0)))
+            except (ValueError, TypeError):
+                self._send(400, b'{"error": "body is not JSON"}', "application/json")
+                return
+            self._answer(lambda: handle(connect, change))
+
+        def _answer(self, work: Callable[[], dict[str, Any]]) -> None:
+            try:
+                status, body = 200, work()
+            except (ValueError, KeyError, TypeError, UnsafeCommandError) as err:
+                status, body = 400, {"error": str(err)}
+            except OpenvaveError as err:
+                status, body = 502, {"error": str(err)}
+            self._send(status, json.dumps(body).encode(), "application/json")
+
+        def _send(self, status: int, body: bytes, kind: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            pass
+
+    return Handler
+
+
+def serve(port: int, connect: Connect = TankPro.connect_usb) -> HTTPServer:
+    """A server bound to 127.0.0.1 (one request at a time); call ``serve_forever()`` on it."""
+    return HTTPServer(("127.0.0.1", port), make_handler(connect))

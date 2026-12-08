@@ -31,6 +31,7 @@ from tests.support.captures import CAPTURES_DIR, FW96_CONNECT, QUERY, load_captu
 
 CAP = load_capture(CAPTURES_DIR / "tankpro-fw40" / "20261208-usb-reads.jsonl")
 NAK = bytes.fromhex("00 59 00 01 00 00 01 fe")
+ACK = bytes.fromhex("00 59 00 01 00 00 00 ff")
 BLANK = CAP.rx("stored preset 119 t4 0x0000B45C x388")[14:-1]
 GLOBAL = CAP.rx("global t4 0x20000000 x4")[14:-1]
 SELECT = build_write(WriteTarget.preset_select(3), b"\x01")
@@ -50,6 +51,7 @@ class Pedal:
         self.identity = CAP.rx(QUERY)
         self.changes_while_read = False
         self.stored = b"".join(_named(b"P%d" % i) for i in range(PRESET_COUNT))
+        self.current = bytearray(_named(b"EDITED"))
 
     def reply(self, frame: bytes) -> bytes:
         self.commands.append(frame[2])
@@ -57,7 +59,11 @@ class Pedal:
             return self.identity
         body = frame[6:-1]
         address, length = int.from_bytes(body[1:5], "little"), int.from_bytes(body[5:8], "little")
-        data = {0x20000000: GLOBAL, 0x10000000: _named(b"EDITED")}.get(address)
+        if frame[2] == 0x22 and 0x10000000 <= address < 0x10000000 + PRESET_SIZE:
+            offset = address - 0x10000000
+            self.current[offset : offset + length] = body[8:]
+            return ACK
+        data = {0x20000000: GLOBAL, 0x10000000: bytes(self.current)}.get(address)
         if data is None:
             data = self.stored[address : address + length]
             if self.changes_while_read and address == 7 * PRESET_SIZE:
@@ -143,7 +149,7 @@ def test_stored_preset_targets_and_name() -> None:
     assert preset_name(BLANK) == "USER PRESET 120"
 
 
-# -- writes are blocked -------------------------------------------------------------------------
+# -- every other write is blocked --------------------------------------------------------------
 
 
 async def test_tank_g_session_refuses_a_tank_pro() -> None:
@@ -176,6 +182,68 @@ async def test_usb_transport_never_sends_a_write(pedal: Pedal) -> None:
     finally:
         await transport.close()
     assert pedal.commands == []
+
+
+# -- edit-buffer writes (the only ones allowed) -------------------------------------------------
+
+
+@posix
+async def test_controls_change_only_their_bytes_of_the_current_preset(pedal: Pedal) -> None:
+    before = bytes(pedal.current)
+    async with TankPro.connect_usb() as pro:
+        await pro.set_switch("WAH", True)
+        await pro.set_value("AMP", 0, 30)
+        await pro.set_value("EQ", 2, -6)
+        await pro.set_volume(23)
+        after = await pro.current_preset()
+        with pytest.raises(UnsafeCommandError):
+            await pro.set_volume(101)
+        with pytest.raises(ValueError):
+            await pro.set_value("AMP", 12, 1)
+    assert after == bytes(pedal.current)
+    changed = [i for i in range(PRESET_SIZE) if before[i] != after[i]]
+    assert set(changed) <= {44, 160, 161, 212, 213, 20, 21}
+    assert after[44] == 1 and after[160:162] == b"\x1e\x00" and after[20] == 23
+    assert int.from_bytes(after[212:214], "little", signed=True) == -6
+    assert pedal.stored == b"".join(_named(b"P%d" % i) for i in range(PRESET_COUNT))
+
+
+@posix
+def test_ui_api_changes_the_pedal_and_shows_it(pedal: Pedal) -> None:
+    import urllib.error
+    import urllib.request
+
+    from openvave import tank_pro_ui
+
+    server = tank_pro_ui.serve(0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def post(change: dict[str, object]) -> dict[str, object]:
+        request = urllib.request.Request(
+            base + "/api/change", json.dumps(change).encode(), {"Content-Type": "application/json"}
+        )
+        with urllib.request.urlopen(request, timeout=5) as reply:
+            return json.loads(reply.read())  # type: ignore[no-any-return]
+
+    try:
+        with urllib.request.urlopen(base + "/", timeout=5) as page:
+            assert b"TANK PRO" in page.read()
+        shown = post({"kind": "value", "block": "AMP", "index": 0, "value": 30})
+        amp = next(b for b in shown["blocks"] if b["block"] == "AMP")  # type: ignore[union-attr]
+        assert pedal.current[160] == 30 and amp["params"][0]["value"] == 30
+        shown = post({"kind": "switch", "block": "REV", "on": True})
+        assert pedal.current[53] == 1
+        assert next(b for b in shown["blocks"] if b["block"] == "REV")["on"] is True  # type: ignore[union-attr]
+        before = bytes(pedal.current)
+        for bad in ({"kind": "volume", "value": 500}, {"kind": "value", "block": "X"}):
+            with pytest.raises(urllib.error.HTTPError) as err:
+                post(bad)
+            assert err.value.code == 400
+        assert bytes(pedal.current) == before
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 # -- session and CLI over the simulated device ------------------------------------------------

@@ -1,0 +1,50 @@
+"""The TANK PRO write allowlist: one control of the edit buffer, nothing else."""
+
+import pytest
+
+from openvave.errors import UnsafeCommandError
+from openvave.protocol.tank_pro_writes import build_edit_write, edit_write_problem, is_edit_write
+
+
+def test_frames_match_the_ones_the_pedal_accepted() -> None:
+    # specs/protocol/tank-pro.md, "Edit-buffer write": both got the ACK on fw 40
+    assert (
+        build_edit_write(44, b"\x00").hex(" ") == "00 59 22 09 00 00 04 2c 00 00 10 01 00 00 00 be"
+    )
+    assert (
+        build_edit_write(160, (30).to_bytes(2, "little")).hex(" ")
+        == "00 59 22 0a 00 00 04 a0 00 00 10 02 00 00 1e 00 2b"
+    )
+
+
+@pytest.mark.parametrize(
+    ("offset", "data"),
+    [
+        (20, (101).to_bytes(2, "little")),  # volume over 100
+        (44, b"\x02"),  # switch not 0/1
+        (54, b"\x01"),  # model
+        (34, b"\x01"),  # chain order
+        (0, b"A"),  # name
+        (65, b"\x00\x00"),  # odd offset inside the values
+        (304, b"\x00\x00"),  # past the block values
+        (160, b"\x00"),  # value with the wrong size
+        (-1, b"\x00"),
+    ],
+)
+def test_everything_else_is_refused(offset: int, data: bytes) -> None:
+    assert edit_write_problem(offset, data)
+    with pytest.raises(UnsafeCommandError):
+        build_edit_write(offset, data)
+
+
+def test_is_edit_write_only_for_allowlisted_frames() -> None:
+    assert is_edit_write(build_edit_write(53, b"\x01"))
+    assert is_edit_write(build_edit_write(302, (-3).to_bytes(2, "little", signed=True)))
+    good = bytearray(build_edit_write(44, b"\x01"))
+    stored = bytearray(good)
+    stored[10] = 0x00  # address 0x0000002C: a stored preset, not the edit buffer
+    assert not is_edit_write(bytes(stored))
+    model = build_edit_write(44, b"\x01").replace(b"\x2c\x00\x00\x10", b"\x36\x00\x00\x10")
+    assert not is_edit_write(model)
+    assert not is_edit_write(bytes(good[:-1]) + b"\x00")  # bad checksum
+    assert not is_edit_write(b"\x00\x59\x23\x00\x00\x00\xff")

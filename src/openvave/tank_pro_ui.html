@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TANK PRO</title>
+<style>
+  :root { --bg:#14161a; --card:#1e2127; --line:#2e323a; --text:#e8e8ea; --dim:#9097a3; --on:#7c5cff; --err:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:16px 28px; align-items:center; padding:16px 20px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:22px; letter-spacing:.02em; }
+  .meta { color:var(--dim); }
+  #status { margin-left:auto; color:var(--dim); font-size:13px; }
+  #status.err { color:var(--err); }
+  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:14px; padding:20px; }
+  .block { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; opacity:.6; }
+  .block.on { opacity:1; border-color:var(--on); }
+  .top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .pos { color:var(--dim); font-size:12px; }
+  button.sw { font:600 14px system-ui; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:#2a2e36; color:var(--text); cursor:pointer; }
+  .on button.sw { background:var(--on); border-color:var(--on); }
+  .model { margin:6px 0 10px; color:var(--dim); font-size:13px; min-height:1.2em; }
+  .param { display:grid; grid-template-columns:70px 1fr 64px; gap:8px; align-items:center; margin:6px 0; font-size:13px; }
+  .param input[type=range] { width:100%; accent-color:var(--on); }
+  .param input[type=number] { width:100%; background:#2a2e36; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
+  .shown { text-align:right; color:var(--dim); font-variant-numeric:tabular-nums; }
+  label.vol { display:flex; gap:8px; align-items:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="name">…</h1>
+  <label class="vol">VOL <input id="vol" type="range" min="0" max="100"> <span id="volv"></span></label>
+  <span class="meta">BPM <span id="bpm"></span></span>
+  <span id="status">conectando…</span>
+</header>
+<main id="chain"></main>
+<script>
+// Ranges and units seen on the pedal (specs/protocol/tank-pro.md); others get a plain number box.
+function spec(block, model, name, values) {
+  if (block === "EQ" && model <= 2) return { min:-24, max:24, show:v => (v/2).toFixed(1) + " dB" };
+  if (name === "Sync") return { min:0, max:1, show:v => v ? "on" : "off" };
+  if (block === "MOD" && name === "Speed") return values.Sync ? { show:v => "nota " + v } : { min:1, max:100, show:v => (v/10).toFixed(1) };
+  if (block === "DLY" && name === "Time") return values.Sync ? { show:v => "nota " + v } : { show:v => (v/1000).toFixed(3) + " s" };
+  if (block === "CAB" && name === "Hcut") return { show:v => (v/10).toFixed(1) + "k" };
+  if (block === "CAB" && name === "Lcut") return { show:v => v + " Hz" };
+  if (name === "S-Bpm") return { show:v => v };
+  return { min:0, max:100, show:v => v };
+}
+
+let busy = false, editing = false;
+const $ = id => document.getElementById(id);
+
+function status(text, err) { $("status").textContent = text; $("status").className = err ? "err" : ""; }
+
+async function call(path, body) {
+  busy = true;
+  try {
+    const r = await fetch(path, body ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) } : {});
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.status);
+    render(data);
+    status("al día " + new Date().toLocaleTimeString() + " · sin guardar en la pedalera");
+  } catch (e) { status("error: " + e.message, true); }
+  finally { busy = false; }
+}
+
+const change = c => call("/api/change", c);
+
+function render(p) {
+  $("name").textContent = p.name;
+  if (document.activeElement !== $("vol")) $("vol").value = p.volume;
+  $("volv").textContent = p.volume;
+  $("bpm").textContent = p.bpm;
+  const byName = Object.fromEntries(p.blocks.map(b => [b.block, b]));
+  const main = $("chain");
+  main.replaceChildren(...p.chain.map((name, pos) => card(byName[name], pos)));
+}
+
+function card(b, pos) {
+  const el = document.createElement("section");
+  el.className = "block" + (b.on ? " on" : "");
+  el.innerHTML = `<div class="top"><button class="sw" aria-pressed="${b.on}">${b.block}</button><span class="pos">${pos + 1}</span></div>
+    <div class="model">${b.model_name ?? "modelo " + (b.model + 1)}</div>`;
+  el.querySelector("button").onclick = () => change({ kind:"switch", block:b.block, on:!b.on });
+  const values = Object.fromEntries(b.params.map(p => [p.name, p.value]));
+  for (const p of b.params) {
+    const s = spec(b.block, b.model, p.name, values);
+    const row = document.createElement("div");
+    row.className = "param";
+    const input = document.createElement("input");
+    if (s.min !== undefined) { input.type = "range"; input.min = s.min; input.max = s.max; }
+    else input.type = "number";
+    input.value = p.value;
+    input.setAttribute("aria-label", `${b.block} ${p.name}`);
+    const shown = document.createElement("span");
+    shown.className = "shown";
+    shown.textContent = s.show(p.value);
+    input.oninput = () => { editing = true; shown.textContent = s.show(+input.value); };
+    input.onchange = () => { editing = false; change({ kind:"value", block:b.block, index:p.index, value:+input.value }); };
+    row.append(Object.assign(document.createElement("span"), { textContent:p.name }), input, shown);
+    el.append(row);
+  }
+  return el;
+}
+
+$("vol").oninput = () => { $("volv").textContent = $("vol").value; };
+$("vol").onchange = () => change({ kind:"volume", value:+$("vol").value });
+
+call("/api/preset");
+// Follow changes made on the pedal by hand.
+setInterval(() => { if (!busy && !editing) call("/api/preset"); }, 3000);
+</script>
+</body>
+</html>

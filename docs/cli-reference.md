@@ -31,6 +31,7 @@
 | [`preset copy`](#preset-copy) | **persistent** | copy one stored preset to another slot (`--unsafe`) |
 | [`preset swap`](#preset-swap) | **persistent** | exchange two stored presets (`--unsafe`) |
 | [`preset import`](#preset-import) | **persistent** | write a preset file into a slot (`--unsafe`) |
+| [`ui --usb`](#ui) | volatile | TANK PRO: local web page to see and change the current preset |
 | [`mcp`](#mcp) | per tool | run an MCP server for AI assistants (needs the `mcp` extra) |
 
 `openvave --version` prints the version.
@@ -312,6 +313,18 @@ stdout carries only MCP messages; warnings and `--trace` go to stderr. Exit code
 assistant closes it, 2 on a usage error or without the `mcp` extra (`error: the MCP server needs
 the 'mcp' extra: pip install 'openvave[mcp]'`). Pedal errors never stop it: each is the failing
 tool's error.
+
+## ui
+
+```text
+openvave ui --usb [--port 8765] [--timeout S]
+```
+
+TANK PRO on USB only (Linux). Serves a page on `http://127.0.0.1:PORT` that shows the current
+preset (chain, block switches, models, named values, volume, BPM) and refreshes it every 3 s. It
+can turn blocks on and off, move block values and the preset volume; each change is one
+edit-buffer write and is **never saved** on the pedal (switching presets discards it). Models, the
+chain order and saving are not offered. Each request opens and closes its own USB session.
 
 ## Exit codes
 

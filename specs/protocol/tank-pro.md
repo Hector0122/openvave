@@ -2,7 +2,8 @@
 
 Reads of one TANK PRO, firmware 40, over USB on Linux, 2026-12-08. Evidence:
 `captures/tankpro-fw40/20261208-usb-reads.jsonl`; layout statistics come from a private backup of
-all 120 presets. openvave sends **no write** to this model; one manual write test is recorded under "Edit-buffer
+all 120 presets. openvave's only writes to this model change one control of the current preset, never saved
+(`openvave.protocol.tank_pro_writes`: volume, block switches, block values); see "Edit-buffer
 write". The Tank-G byte map and write messages ([command-layer.md](command-layer.md)) must not be
 applied to it.
 
