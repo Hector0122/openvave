@@ -26,6 +26,10 @@
   .param input[type=number] { width:100%; background:#2a2e36; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
   .shown { text-align:right; color:var(--dim); font-variant-numeric:tabular-nums; }
   label.vol { display:flex; gap:8px; align-items:center; }
+  #name { font:600 20px system-ui; background:transparent; color:var(--text); border:1px solid transparent; border-radius:6px; padding:2px 6px; width:14ch; }
+  #name:hover, #name:focus { border-color:var(--line); background:#2a2e36; }
+  button.save { font:600 14px system-ui; padding:7px 16px; border-radius:6px; border:1px solid var(--on); background:transparent; color:var(--text); cursor:pointer; }
+  button.save.confirm { background:var(--on); }
   nav { display:flex; gap:8px; padding:12px 20px 0; }
   nav button, #reload { font:600 14px system-ui; padding:6px 14px; border-radius:6px; border:1px solid var(--line); background:#2a2e36; color:var(--text); cursor:pointer; }
   nav button[aria-selected=true] { background:var(--on); border-color:var(--on); }
@@ -45,7 +49,8 @@
 </head>
 <body>
 <header>
-  <h1 id="name">…</h1>
+  <h1><span id="slot" class="meta"></span> <input id="name" maxlength="20" aria-label="nombre del preset" spellcheck="false"></h1>
+  <button id="save" class="save">Guardar</button>
   <label class="vol">VOL <input id="vol" type="range" min="0" max="100"> <span id="volv"></span></label>
   <span class="meta">BPM <span id="bpm"></span></span>
   <span id="status">conectando…</span>
@@ -92,7 +97,7 @@ async function call(path, body) {
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || r.status);
     render(data);
-    status("al día " + new Date().toLocaleTimeString() + " · sin guardar en la pedalera");
+    if (!body || body.kind !== "save") status("al día " + new Date().toLocaleTimeString() + " · cambios sin guardar hasta que pulses Guardar");
   } catch (e) { status("error: " + e.message, true); }
   finally { busy = false; }
 }
@@ -100,7 +105,10 @@ async function call(path, body) {
 const change = c => call("/api/change", c);
 
 function render(p) {
-  $("name").textContent = currentName = p.name;
+  currentName = p.name;
+  if (document.activeElement !== $("name") && !nameEdited) $("name").value = p.name;
+  $("slot").textContent = p.slot;
+  $("save").textContent = saveArmed ? `¿Guardar en ${p.slot}? Sí` : `Guardar en ${p.slot}`;
   if (document.activeElement !== $("vol")) $("vol").value = p.volume;
   $("volv").textContent = p.volume;
   $("bpm").textContent = p.bpm;
@@ -142,7 +150,24 @@ function card(b, pos) {
   return el;
 }
 
-let presets = [], currentName = "";
+let presets = [], currentName = "", nameEdited = false, saveArmed = false, armTimer;
+$("name").oninput = () => { nameEdited = $("name").value !== currentName; };
+$("save").onclick = async () => {
+  if (!saveArmed) {
+    saveArmed = true; $("save").classList.add("confirm");
+    $("save").textContent = `¿Guardar en ${$("slot").textContent}? Sí`;
+    clearTimeout(armTimer);
+    armTimer = setTimeout(() => { saveArmed = false; $("save").classList.remove("confirm"); $("save").textContent = `Guardar en ${$("slot").textContent}`; }, 4000);
+    return;
+  }
+  clearTimeout(armTimer); saveArmed = false; $("save").classList.remove("confirm");
+  const name = $("name").value.trim();
+  if (!/^[\x20-\x7e]{1,20}$/.test(name)) { status("nombre: 1–20 letras sin acentos", true); return; }
+  await change({ kind:"save", name });
+  nameEdited = false;
+  presets = [];
+  status("guardado en " + $("slot").textContent + " · copia del anterior en ~/.local/share/openvave/backups/tankpro-slots");
+};
 function showTab(which) {
   $("tab-current").setAttribute("aria-selected", which === "current");
   $("tab-presets").setAttribute("aria-selected", which === "presets");

@@ -54,6 +54,7 @@ class Pedal:
         self.changes_while_read = False
         self.stored = b"".join(_named(b"P%d" % i) for i in range(PRESET_COUNT))
         self.current = bytearray(_named(b"EDITED"))
+        self.commits = 0
 
     def reply(self, frame: bytes) -> bytes:
         self.commands.append(frame[2])
@@ -64,6 +65,14 @@ class Pedal:
         if frame[2] == 0x22 and 0xE0000000 <= address < 0xE0000000 + PRESET_COUNT:
             index = address - 0xE0000000
             self.current = bytearray(self.stored[index * PRESET_SIZE : (index + 1) * PRESET_SIZE])
+            return ACK
+        if frame[2] == 0x22 and address == 0xF0000000:
+            self.commits += 1
+            return ACK
+        if frame[2] == 0x22 and address < PRESET_COUNT * PRESET_SIZE:
+            stored = bytearray(self.stored)
+            stored[address : address + length] = body[8:]
+            self.stored = bytes(stored)
             return ACK
         if frame[2] == 0x22 and 0x10000000 <= address < 0x10000000 + PRESET_SIZE:
             offset = address - 0x10000000
@@ -218,6 +227,34 @@ async def test_controls_change_only_their_bytes_of_the_current_preset(pedal: Ped
     assert after[44] == 1 and after[160:162] == b"\x1e\x00" and after[20] == 23
     assert int.from_bytes(after[212:214], "little", signed=True) == -6
     assert pedal.stored == b"".join(_named(b"P%d" % i) for i in range(PRESET_COUNT))
+
+
+@posix
+def test_ui_save_renames_stores_commits_and_keeps_the_old_slot(
+    pedal: Pedal, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openvave import tank_pro_ui
+
+    monkeypatch.setenv("OPENVAVE_BACKUP_DIR", str(tmp_path))
+    pedal.current[160] = 33  # an unsaved edit
+    before = pedal.stored
+    shown = tank_pro_ui.handle(TankPro.connect_usb, {"kind": "save", "name": "NUEVO TONO"})
+    slot = 4  # the captured global block: preset index 4
+    saved = pedal.stored[slot * PRESET_SIZE : (slot + 1) * PRESET_SIZE]
+    assert saved[:20] == b"NUEVO TONO".ljust(20, b"\0") and saved[160] == 33
+    assert pedal.commits == 1 and shown["name"] == "NUEVO TONO" and shown["slot"] == "2A"
+    assert all(
+        pedal.stored[i * PRESET_SIZE : (i + 1) * PRESET_SIZE]
+        == before[i * PRESET_SIZE : (i + 1) * PRESET_SIZE]
+        for i in range(PRESET_COUNT)
+        if i != slot
+    )
+    (kept,) = (tmp_path / "tankpro-slots").glob("*-2A.json")
+    assert json.loads(kept.read_text())["name"] == "P4"
+    for bad in ("é", "X" * 21):
+        with pytest.raises((ValueError, UnsafeCommandError)):
+            tank_pro_ui.handle(TankPro.connect_usb, {"kind": "save", "name": bad})
+    assert pedal.commits == 1
 
 
 @posix

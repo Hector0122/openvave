@@ -4,11 +4,14 @@ import pytest
 
 from openvave.errors import UnsafeCommandError
 from openvave.protocol.tank_pro_writes import (
+    build_commit,
     build_edit_write,
     build_select,
+    build_store,
     edit_write_problem,
     is_allowed_write,
     is_edit_write,
+    preset_problem,
 )
 
 
@@ -77,3 +80,40 @@ def test_preset_select_frame_and_range() -> None:
             build_select(index)
     assert not is_allowed_write(build_select(5)[:-2] + b"\x00\xa4")  # value 00, not 01
     assert not is_edit_write(build_select(5))
+
+
+PRESET = b"TEST".ljust(20, b"\0") + bytes(344) + b"NGD4" + bytes(20)
+
+
+def test_store_and_commit_frames() -> None:
+    assert (
+        build_commit().hex(" ") == "00 59 22 08 00 00 04 00 00 00 f0 00 00 00 0b"
+    )  # ACKed on fw 40
+    frame = build_store(119, PRESET)
+    assert frame[6:14].hex(" ") == "04 5c b4 00 00 84 01 00"  # 388·119 = 0xB45C, 388 bytes
+    assert is_allowed_write(frame) and is_allowed_write(build_commit())
+    assert not is_edit_write(frame)
+
+
+@pytest.mark.parametrize(
+    ("index", "data", "problem"),
+    [
+        (120, PRESET, "preset index"),
+        (0, PRESET[:-1], "388 bytes"),
+        (0, bytes(20) + PRESET[20:], "name"),
+        (0, b"\xe9" + PRESET[1:], "name"),
+        (0, b"A\0B" + PRESET[3:], "name"),
+        (0, PRESET[:364] + b"XXXX" + PRESET[368:], "NGD4"),
+    ],
+)
+def test_store_refuses_what_is_not_a_preset(index: int, data: bytes, problem: str) -> None:
+    with pytest.raises(UnsafeCommandError, match=problem):
+        build_store(index, data)
+    assert preset_problem(PRESET) is None
+
+
+def test_a_partial_stored_write_is_not_allowed() -> None:
+    frame = build_store(1, PRESET)
+    body = bytes([4]) + (388 + 20).to_bytes(4, "little") + (1).to_bytes(3, "little") + b"\x00"
+    partial = frame[:3] + len(body).to_bytes(3, "little") + body + bytes([~sum(body) & 0xFF])
+    assert not is_allowed_write(partial)

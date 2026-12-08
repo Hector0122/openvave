@@ -26,8 +26,10 @@ from openvave.protocol.identity import TANK_PRO_NAME
 from openvave.protocol.tank_pro_writes import (
     VALUES,
     VOLUME,
+    build_commit,
     build_edit_write,
     build_select,
+    build_store,
     is_allowed_write,
 )
 from openvave.session import DEFAULT_TIMEOUT, TankG
@@ -259,9 +261,29 @@ class TankPro:
         """Load stored preset ``index`` (0–119); unsaved edits of the current one are lost."""
         parse_write_reply(await self._link._request(build_select(index)))
 
+    async def save_current(self, index: int, name: str | None = None) -> bytes:
+        """Store the current preset (optionally renamed) in slot ``index`` and make it permanent,
+        then load it. Returns the bytes written; :class:`ProtocolError` if the read-back differs."""
+        data = await self.current_preset()
+        if name is not None:
+            raw = name.encode("ascii")
+            if len(raw) > NAME_SIZE:
+                raise ValueError(f"the name is at most {NAME_SIZE} characters")
+            data = raw.ljust(NAME_SIZE, b"\0") + data[NAME_SIZE:]
+        parse_write_reply(await self._link._request(build_store(index, data)))
+        parse_write_reply(await self._link._request(build_commit()))
+        if await self._read(stored_preset(index)) != data:
+            raise ProtocolError("save_mismatch", str(index), "the stored preset differs after save")
+        await self.load_preset(index)
+        return data
+
     async def set_volume(self, volume: int) -> None:
         """Set the current preset's volume, 0–100 (not saved)."""
         await self._write(VOLUME, volume.to_bytes(2, "little", signed=True))
+
+    async def read_stored(self, index: int) -> bytes:
+        """Stored preset ``index`` (0–119)."""
+        return await self._read(stored_preset(index))
 
     async def stored_presets(self) -> tuple[bytes, ...]:
         """All 120 stored presets, read once (about 6 s over USB)."""

@@ -3,8 +3,9 @@
 Reads of one TANK PRO, firmware 40, over USB on Linux, 2026-12-08. Evidence:
 `captures/tankpro-fw40/20261208-usb-reads.jsonl`; layout statistics come from a private backup of
 all 120 presets. openvave's only writes to this model change one control of the current preset (volume, block
-switches, models, block values) or load a stored preset, and never save
-(`openvave.protocol.tank_pro_writes`); see "Edit-buffer write" and "Preset select". The Tank-G byte map and write messages ([command-layer.md](command-layer.md)) must not be
+switches, models, block values), load a stored preset,
+or save the current preset into a slot (`openvave.protocol.tank_pro_writes`); see "Edit-buffer
+write", "Preset select" and "Save". The Tank-G byte map and write messages ([command-layer.md](command-layer.md)) must not be
 applied to it.
 
 ## USB transport (confirmed)
@@ -155,3 +156,13 @@ model chosen from `openvave ui` also changed on the pedal (owner).
 The Tank-G preset select works with the TANK PRO's 120 indexes: type 4 @ `0xE0000000 + i`, one
 byte `01`. `00 59 22 09 00 00 04 76 00 00 e0 01 00 00 01 a3` (i = 118) got the ACK; global bytes 0
 and 1 went `77 77` → `76 76` and the current preset became `USER PRESET 119` (30C).
+
+## Save (observed, 2026-12-08)
+
+The Tank-G save sequence works: write the whole stored preset (type 4 @ `388·i` × 388), then the
+commit (type 4 @ `0xF0000000`, no data, frame `00 59 22 08 00 00 04 00 00 00 f0 00 00 00 0b`).
+Both got the ACK. Test on slot 30D (i = 119) after a full backup: the same bytes with the name
+`OPENVAVE TEST`; reading all 120 presets showed only bytes 0–14 of 30D changed; after a power
+cycle (about 10 s off) the pedal showed `OPENVAVE TEST` in 30D (owner); writing the original name
+back left all 120 presets byte-identical to the backup. Right after the slot write, before the
+commit, a read of the slot already returned the new bytes.

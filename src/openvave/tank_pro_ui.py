@@ -9,8 +9,10 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from importlib.resources import files
+from pathlib import Path
 from typing import Any
 
 from openvave.errors import OpenvaveError, UnsafeCommandError
@@ -83,6 +85,11 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
         await pedal.set_model(_block(change), int(change["model"]))
     elif kind == "load":
         await pedal.load_preset(int(change["index"]))
+    elif kind == "save":
+        index = change.get("index")
+        index = int(index) if index is not None else (await pedal.global_block())[1]
+        _keep(index, await pedal.read_stored(index))
+        await pedal.save_current(index, change.get("name"))
     elif kind == "volume":
         await pedal.set_volume(int(change["value"]))
     else:
@@ -96,16 +103,30 @@ def _block(change: dict[str, Any]) -> str:
     return str(block)
 
 
+def _keep(index: int, old: bytes) -> Path:
+    """Copy of a stored preset about to be overwritten, so a save can be undone by hand."""
+    from openvave.cli.files import default_backup_dir
+
+    folder = default_backup_dir() / "tankpro-slots"
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    path = folder / f"{stamp}-{slot_label(index)}.json"
+    document = {"slot": slot_label(index), "index": index, "name": preset_name(old)}
+    path.write_text(json.dumps({**document, "raw": old.hex(" ")}, indent=1))
+    return path
+
+
 def handle(connect: Connect, change: dict[str, Any] | None) -> dict[str, Any]:
     """Apply ``change`` (if any) and return the preset read back afterwards."""
 
-    async def run() -> bytes:
+    async def run() -> tuple[bytes, bytes]:
         async with connect() as pedal:
             if change is not None:
                 await _apply(pedal, change)
-            return await pedal.current_preset()
+            return await pedal.current_preset(), await pedal.global_block()
 
-    return preset_json(asyncio.run(run()))
+    data, global_block = asyncio.run(run())
+    return {**preset_json(data), "index": global_block[1], "slot": slot_label(global_block[1])}
 
 
 def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:

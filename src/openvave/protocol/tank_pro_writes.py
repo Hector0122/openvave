@@ -11,7 +11,12 @@ Allowlist, all type 4 at ``0x10000000 + offset`` (the edit buffer; ``specs/proto
 Plus loading a stored preset: type 4 at ``0xE0000000 + i`` (i = 0–119), one byte ``01`` (the
 Tank-G's preset select; it discards unsaved edits, as switching presets by hand does).
 
-Nothing here can write the stored presets, the global block, the chain order or save.
+And saving (persistent): one whole stored preset, type 4 at ``388·i`` × 388 bytes (i = 0–119),
+then the commit, type 4 at ``0xF0000000`` with no data — the Tank-G's save sequence, confirmed on
+fw 40 (slot 30D renamed and back; the other 119 presets unchanged; kept across a power cycle). The
+preset must look like one: name of printable ASCII padded with NUL, ``NGD4`` at 364.
+
+Nothing here can write the global block, part of a stored preset or the chain order.
 """
 
 from __future__ import annotations
@@ -70,10 +75,59 @@ def build_select(index: int) -> bytes:
     return header + body + bytes([checksum(body)])
 
 
+PRESET_SIZE = 388
+COMMIT = 0xF0000000
+NAME_SIZE = 20
+
+
+def preset_problem(data: bytes) -> str | None:
+    """Why ``data`` is not a storable TANK PRO preset, or ``None``."""
+    if len(data) != PRESET_SIZE:
+        return f"a preset is {PRESET_SIZE} bytes, got {len(data)}"
+    name = data[:NAME_SIZE].rstrip(b"\0")
+    if not name or b"\0" in name or any(not 0x20 <= c < 0x7F for c in name):
+        return "the name must be 1–20 printable ASCII characters"
+    if data[364:368] != b"NGD4":
+        return "not a TANK PRO preset (no NGD4 marker at 364)"
+    return None
+
+
+def _frame(address: int, data: bytes) -> bytes:
+    body = bytes([4]) + address.to_bytes(4, "little") + len(data).to_bytes(3, "little") + data
+    return (
+        MARKER + bytes([WRITE]) + len(body).to_bytes(3, "little") + body + bytes([checksum(body)])
+    )
+
+
+def build_store(index: int, data: bytes) -> bytes:
+    """The ``0x22`` frame writing stored preset ``index`` (permanent after the commit)."""
+    if not 0 <= index < PRESET_COUNT:
+        raise UnsafeCommandError(f"preset index must be 0–{PRESET_COUNT - 1}, got {index}")
+    problem = preset_problem(data)
+    if problem:
+        raise UnsafeCommandError(problem)
+    return _frame(index * PRESET_SIZE, data)
+
+
+def build_commit() -> bytes:
+    """The ``0x22`` frame that makes stored-preset writes permanent."""
+    return _frame(COMMIT, b"")
+
+
 def is_allowed_write(frame: bytes) -> bool:
-    """Whether ``frame`` is exactly an edit-buffer control write or a preset select."""
-    if len(frame) == 16 and SELECT <= int.from_bytes(frame[7:11], "little") < SELECT + 120:
-        return frame == build_select(int.from_bytes(frame[7:11], "little") - SELECT)
+    """Whether ``frame`` is exactly one of the frames this module builds."""
+    if len(frame) < 15:
+        return False
+    address = int.from_bytes(frame[7:11], "little")
+    if frame == build_commit():
+        return True
+    if len(frame) == 16 and SELECT <= address < SELECT + PRESET_COUNT:
+        return frame == build_select(address - SELECT)
+    if len(frame) == 15 + PRESET_SIZE and address % PRESET_SIZE == 0:
+        try:
+            return frame == build_store(address // PRESET_SIZE, frame[14:-1])
+        except UnsafeCommandError:
+            return False
     return is_edit_write(frame)
 
 
