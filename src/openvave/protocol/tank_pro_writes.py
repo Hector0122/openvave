@@ -1,6 +1,6 @@
-"""The only writes openvave sends to a TANK PRO: one control of the current (unsaved) preset.
+"""The only writes openvave sends to a TANK PRO (``specs/protocol/tank-pro.md``).
 
-Allowlist, all type 4 at ``0x10000000 + offset`` (the edit buffer; ``specs/protocol/tank-pro.md``):
+Edit buffer, all type 4 at ``0x10000000 + offset`` (one control of the current, unsaved preset):
 
 - ``20``: preset volume, 2 bytes, 0–100
 - ``44 + i``: switch of block ``i``, 1 byte, 0 or 1
@@ -16,10 +16,18 @@ then the commit, type 4 at ``0xF0000000`` with no data — the Tank-G's save seq
 fw 40 (slot 30D renamed and back; the other 119 presets unchanged; kept across a power cycle). The
 preset must look like one: name of printable ASCII padded with NUL, ``NGD4`` at 364.
 
+And loading an impulse response (IR) into a CAB model (persistent), as M-EFCS does (captured over
+BLE, ``captures/tankpro-fw40/20261208-ble-ir-upload.json``): the file buffer, type 5 at ``0`` ×
+6164 bytes in chunks of 1015 (20-byte header ``CAB\0`` + 14-byte name + ``01 32``, then 2048
+signed 24-bit little-endian samples); audition, type 5 at ``0xA0000000`` = ``02``; the header again
+with the name; then the store, type 5 at ``0xF0000000 + 0x100 + model`` = ``00``.
+
 Nothing here can write the global block, part of a stored preset or the chain order.
 """
 
 from __future__ import annotations
+
+from collections.abc import Sequence
 
 from openvave.errors import UnsafeCommandError
 from openvave.protocol.frame import MARKER, WRITE, checksum
@@ -92,8 +100,8 @@ def preset_problem(data: bytes) -> str | None:
     return None
 
 
-def _frame(address: int, data: bytes) -> bytes:
-    body = bytes([4]) + address.to_bytes(4, "little") + len(data).to_bytes(3, "little") + data
+def _frame(address: int, data: bytes, kind: int = 4) -> bytes:
+    body = bytes([kind]) + address.to_bytes(4, "little") + len(data).to_bytes(3, "little") + data
     return (
         MARKER + bytes([WRITE]) + len(body).to_bytes(3, "little") + body + bytes([checksum(body)])
     )
@@ -114,11 +122,83 @@ def build_commit() -> bytes:
     return _frame(COMMIT, b"")
 
 
+IR_KIND = 5
+IR_SAMPLES = 2048
+IR_HEADER = 20
+IR_NAME_SIZE = 13  # 14 bytes with the NUL; M-EFCS cuts longer names
+IR_SIZE = IR_HEADER + 3 * IR_SAMPLES
+IR_CHUNK = 1015
+IR_AUDITION = 0xA0000000
+IR_STORE = 0xF0000100
+# shortcut: only CAB #58 (model 57) was stored and checked on the pedal; allow the other models
+# once a second one confirms the 0x100 + model numbering.
+IR_MODELS = (57,)
+_IR_TAIL = b"\x01\x32"  # as M-EFCS sends it; meaning unknown
+_S24 = range(-(1 << 23), 1 << 23)
+
+
+def ir_buffer(name: str, samples: Sequence[int]) -> bytes:
+    """The 6164-byte IR file the pedal stores: header with ``name`` and the samples, padded."""
+    if len(name) > IR_NAME_SIZE or not (name.isascii() and name.isprintable()):
+        raise UnsafeCommandError(f"IR name: up to {IR_NAME_SIZE} printable ASCII characters")
+    if not 0 < len(samples) <= IR_SAMPLES or any(s not in _S24 for s in samples):
+        raise UnsafeCommandError(f"IR: 1–{IR_SAMPLES} signed 24-bit samples")
+    data = b"".join(s.to_bytes(3, "little", signed=True) for s in samples)
+    header = b"CAB\0" + name.encode("ascii").ljust(IR_NAME_SIZE + 1, b"\0") + _IR_TAIL
+    return header + data.ljust(3 * IR_SAMPLES, b"\0")
+
+
+def build_ir_upload(buffer: bytes) -> list[bytes]:
+    """The type-5 frames writing an IR buffer from :func:`ir_buffer`."""
+    if len(buffer) != IR_SIZE or buffer[:4] != b"CAB\0":
+        raise UnsafeCommandError("not an IR buffer")
+    return [_frame(at, buffer[at : at + IR_CHUNK], IR_KIND) for at in range(0, IR_SIZE, IR_CHUNK)]
+
+
+def build_ir_header(buffer: bytes) -> bytes:
+    """The frame rewriting only the header (with the name) of an IR buffer."""
+    if len(buffer) != IR_SIZE or buffer[:4] != b"CAB\0":
+        raise UnsafeCommandError("not an IR buffer")
+    return _frame(0, buffer[:IR_HEADER], IR_KIND)
+
+
+def build_ir_audition() -> bytes:
+    return _frame(IR_AUDITION, b"\x02", IR_KIND)
+
+
+def build_ir_store(model: int) -> bytes:
+    """The frame storing the uploaded IR as CAB ``model`` (0-based; permanent)."""
+    if model not in IR_MODELS:
+        raise UnsafeCommandError(f"an IR can only be stored in CAB #{IR_MODELS[0] + 1} for now")
+    return _frame(IR_STORE + model, b"\x00", IR_KIND)
+
+
+def _is_ir_write(frame: bytes, address: int) -> bool:
+    length = int.from_bytes(frame[11:14], "little")
+    if len(frame) != 15 + length:
+        return False
+    if address == 0 and length == IR_HEADER:
+        return (
+            frame[14:18] == b"CAB\0"
+            and frame[-3:-1] == _IR_TAIL
+            and frame == _frame(0, frame[14:-1], IR_KIND)
+        )
+    if address < IR_SIZE and address % IR_CHUNK == 0:
+        expected = min(IR_CHUNK, IR_SIZE - address)
+        starts_ok = address != 0 or frame[14:18] == b"CAB\0"
+        return length == expected and starts_ok and frame == _frame(address, frame[14:-1], IR_KIND)
+    if frame == build_ir_audition():
+        return True
+    return any(frame == build_ir_store(m) for m in IR_MODELS)
+
+
 def is_allowed_write(frame: bytes) -> bool:
     """Whether ``frame`` is exactly one of the frames this module builds."""
     if len(frame) < 15:
         return False
     address = int.from_bytes(frame[7:11], "little")
+    if frame[:3] == MARKER + bytes([WRITE]) and frame[6] == IR_KIND:
+        return _is_ir_write(frame, address)
     if frame == build_commit():
         return True
     if len(frame) == 16 and SELECT <= address < SELECT + PRESET_COUNT:

@@ -27,7 +27,7 @@ from openvave.session import TankG
 from openvave.tank_pro import PRESET_COUNT, PRESET_SIZE, TankPro, preset_name, stored_preset
 from openvave.transport import usb
 from openvave.transport.fake import FakeTransport
-from tests.support.captures import CAPTURES_DIR, FW96_CONNECT, QUERY, load_capture
+from tests.support.captures import CAPTURES_DIR, FW96_CONNECT, QUERY, ir_upload, load_capture
 
 CAP = load_capture(CAPTURES_DIR / "tankpro-fw40" / "20261208-usb-reads.jsonl")
 NAK = bytes.fromhex("00 59 00 01 00 00 01 fe")
@@ -55,6 +55,7 @@ class Pedal:
         self.stored = b"".join(_named(b"P%d" % i) for i in range(PRESET_COUNT))
         self.current = bytearray(_named(b"EDITED"))
         self.commits = 0
+        self.ir_frames: list[bytes] = []
 
     def reply(self, frame: bytes) -> bytes:
         self.commands.append(frame[2])
@@ -62,6 +63,9 @@ class Pedal:
             return self.identity
         body = frame[6:-1]
         address, length = int.from_bytes(body[1:5], "little"), int.from_bytes(body[5:8], "little")
+        if frame[2] == 0x22 and body[0] == 5:  # IR buffer, audition, store
+            self.ir_frames.append(frame)
+            return ACK
         if frame[2] == 0x22 and 0xE0000000 <= address < 0xE0000000 + PRESET_COUNT:
             index = address - 0xE0000000
             self.current = bytearray(self.stored[index * PRESET_SIZE : (index + 1) * PRESET_SIZE])
@@ -326,6 +330,34 @@ def test_ui_api_changes_the_pedal_and_shows_it(pedal: Pedal) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+@posix
+def test_ui_loads_an_ir_into_cab_58_and_selects_it(pedal: Pedal) -> None:
+    import base64
+    import io
+    import wave
+
+    from openvave import tank_pro_ui
+
+    samples, captured = ir_upload()
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(3)
+        wav.setframerate(44100)
+        wav.writeframes(b"".join(s.to_bytes(3, "little", signed=True) for s in samples))
+    file = base64.b64encode(out.getvalue()).decode()
+    change = {"kind": "ir", "model": 57, "name": "openvave-prue", "wav": file}
+    shown = tank_pro_ui.handle(TankPro.connect_usb, change)
+    assert pedal.ir_frames == captured  # exactly what M-EFCS sent
+    assert pedal.current[54 + 5] == 57  # the current preset now uses CAB #58
+    assert next(b for b in shown["blocks"] if b["block"] == "CAB")["model"] == 57
+    pedal.ir_frames.clear()
+    for bad in ({**change, "model": 10}, {**change, "name": "ñ"}, {**change, "wav": "AAAA"}):
+        with pytest.raises((ValueError, UnsafeCommandError)):
+            tank_pro_ui.handle(TankPro.connect_usb, bad)
+    assert pedal.ir_frames == []
 
 
 # -- session and CLI over the simulated device ------------------------------------------------

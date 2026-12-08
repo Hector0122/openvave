@@ -1,12 +1,15 @@
 """``TankPro``: a session with an M-VAVE TANK PRO (``specs/protocol/tank-pro.md``).
 
 The TANK PRO speaks the Tank-G's frames but stores different data: 120 presets of 388 bytes with
-no image header. Nothing here uses the Tank-G byte map. The only writes change one control of the
-current preset, never saved (:mod:`openvave.protocol.tank_pro_writes`).
+no image header. Nothing here uses the Tank-G byte map. Writes are limited to the allowlist in
+:mod:`openvave.protocol.tank_pro_writes` (controls of the current preset, preset select, save, IR).
 """
 
 from __future__ import annotations
 
+import io
+import wave
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import TracebackType
@@ -24,12 +27,18 @@ from openvave.protocol.commands import (
 from openvave.protocol.frame import QUERY, READ, decode_frame
 from openvave.protocol.identity import TANK_PRO_NAME
 from openvave.protocol.tank_pro_writes import (
+    IR_SAMPLES,
     VALUES,
     VOLUME,
     build_commit,
     build_edit_write,
+    build_ir_audition,
+    build_ir_header,
+    build_ir_store,
+    build_ir_upload,
     build_select,
     build_store,
+    ir_buffer,
     is_allowed_write,
 )
 from openvave.session import DEFAULT_TIMEOUT, TankG
@@ -261,6 +270,18 @@ class TankPro:
         """Load stored preset ``index`` (0–119); unsaved edits of the current one are lost."""
         parse_write_reply(await self._link._request(build_select(index)))
 
+    async def load_ir(self, model: int, name: str, samples: Sequence[int]) -> None:
+        """Store an IR as CAB ``model`` (0-based; permanent), in M-EFCS's order: the file with no
+        name, audition, the name, the store."""
+        frames = [
+            *build_ir_upload(ir_buffer("", samples)),
+            build_ir_audition(),
+            build_ir_header(ir_buffer(name, samples)),
+            build_ir_store(model),
+        ]
+        for frame in frames:
+            parse_write_reply(await self._link._request(frame))
+
     async def save_current(self, index: int, name: str | None = None) -> bytes:
         """Store the current preset (optionally renamed) in slot ``index`` and make it permanent,
         then load it. Returns the bytes written; :class:`ProtocolError` if the read-back differs."""
@@ -303,3 +324,24 @@ class TankPro:
                 f"the two reads differ at preset index {', '.join(differing)}",
             )
         return TankProBackup(self.identity, datetime.now(UTC), first, current, global_block)
+
+
+def read_ir_wav(data: bytes) -> list[int]:
+    """The samples of a 44.1 kHz mono PCM WAV as signed 24-bit values, cut to the pedal's 2048."""
+    try:
+        with wave.open(io.BytesIO(data)) as wav:
+            channels, rate, width = wav.getnchannels(), wav.getframerate(), wav.getsampwidth()
+            raw = wav.readframes(IR_SAMPLES)
+    except (wave.Error, EOFError) as err:
+        raise ValueError(f"not a PCM WAV file ({err})") from err
+    if channels != 1:
+        raise ValueError(f"the IR must be mono (this one has {channels} channels)")
+    if rate != 44100:
+        raise ValueError(f"the IR must be 44.1 kHz (this one is {rate} Hz)")
+    if width not in (2, 3, 4):
+        raise ValueError(f"unsupported sample size: {8 * width} bits")
+    shift = 8 * (width - 3)  # 16-bit up, 32-bit down to 24
+    samples = [
+        int.from_bytes(raw[i : i + width], "little", signed=True) for i in range(0, len(raw), width)
+    ]
+    return [s >> shift if shift > 0 else s << -shift for s in samples]

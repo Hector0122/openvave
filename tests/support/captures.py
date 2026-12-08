@@ -107,3 +107,18 @@ def load_capture(path: Path | str) -> Capture:
     if not meta:
         raise ValueError(f"{path}: missing meta record")
     return Capture(meta=meta, pairs=pairs, rx_chunks=chunks, all_rx=all_rx, records=records)
+
+
+IR_UPLOAD = CAPTURES_DIR / "tankpro-fw40" / "20261208-ble-ir-upload.json"
+
+
+def ir_upload() -> tuple[list[int], list[bytes]]:
+    """The synthetic test IR (recipe in the capture) and the frames M-EFCS sent for it."""
+    import math
+    import random
+
+    rng = random.Random(1234)
+    curve = [0.9] + [0.35 * math.exp(-i / 60) * rng.uniform(-1, 1) for i in range(1, 1024)]
+    samples = [round(v * 8388607) for v in curve]
+    frames = [bytes.fromhex(h) for h in json.loads(IR_UPLOAD.read_text())["frames"]]
+    return samples, frames

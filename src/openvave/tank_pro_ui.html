@@ -69,6 +69,10 @@
   .knob .val { font:600 14px ui-monospace, monospace; background:none; border:1px solid transparent; border-radius:4px; width:84px; text-align:center; padding:1px 2px; }
   .knob .val:hover, .knob .val:focus { border-color:var(--line); background:var(--panel2); }
   .toggle { display:flex; flex-direction:column; align-items:center; gap:8px; padding-top:10px; }
+  .ir { margin-top:22px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; }
+  .ir h3 { margin:0; font-size:15px; width:100%; }
+  .ir p { margin:0; color:var(--dim); font-size:13px; width:100%; }
+  .ir input[type=text] { padding:7px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); width:16ch; }
   .hint { color:var(--dim); font-size:12px; margin-top:16px; }
 
   /* presets */
@@ -280,6 +284,47 @@ function editor(b) {
   }
   if (!b.params.length) grid.textContent = "Este modelo no tiene parámetros conocidos todavía.";
   ed.append(head, grid);
+  if (b.block === "CAB") ed.append(irPanel());
+}
+
+// ---------- IR ----------
+const IR_MODEL = 57;  // only CAB #58 is allowed for now (the server refuses others)
+let irFile = null, irName = "";  // kept across the 3 s re-render
+function irPanel() {
+  const box = document.createElement("div"); box.className = "ir";
+  const target = (models.CAB || [])[IR_MODEL] || "";
+  box.innerHTML = `<h3>Cargar IR (.wav)</h3>
+    <p>Reemplaza el gabinete #${IR_MODEL + 1} ${target ? "(" + target + ")" : ""} y queda guardado en la pedalera. WAV mono de 44.1 kHz; si dura más de 2048 muestras se recorta.</p>
+    <input type="file" accept=".wav,audio/wav" aria-label="Archivo IR"><span class="sub"></span>
+    <input type="text" maxlength="13" placeholder="Nombre (13 letras)" aria-label="Nombre del IR" spellcheck="false">
+    <button class="btn primary" disabled>Cargar en #${IR_MODEL + 1}</button>`;
+  const [file, name, btn] = box.querySelectorAll("input[type=file], input[type=text], button");
+  const chosen = box.querySelector(".sub");
+  const ready = () => { btn.disabled = !irFile; chosen.textContent = irFile ? irFile.name + " (clic para cambiar)" : ""; file.hidden = !!irFile; };
+  chosen.style.cursor = "pointer"; chosen.onclick = () => { irFile = null; file.value = ""; ready(); };
+  name.value = irName; ready();
+  name.oninput = () => { irName = name.value; };
+  file.onchange = () => {
+    irFile = file.files[0] || null;
+    if (irFile && !name.value) irName = name.value = irFile.name.replace(/\.wav$/i, "").replace(/[^\x20-\x7e]/g, "").slice(0, 13);
+    ready();
+  };
+  for (const el of [file, name]) { el.onfocus = () => interacting = true; el.onblur = () => interacting = false; }
+  btn.onclick = async () => {
+    if (!btn.classList.contains("armed")) {
+      btn.classList.add("armed"); btn.textContent = `¿Reemplazar #${IR_MODEL + 1}? Sí`;
+      btn.timer = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = `Cargar en #${IR_MODEL + 1}`; }, 4000); return;
+    }
+    clearTimeout(btn.timer); btn.classList.remove("armed"); btn.disabled = true; btn.textContent = "Cargando…";
+    interacting = false;
+    const bytes = new Uint8Array(await irFile.arrayBuffer());
+    let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const label = name.value.trim();
+    await refresh({ kind:"ir", model:IR_MODEL, name:label, wav:btoa(bin) });
+    if ($("dot").classList.contains("ok")) toast(`IR “${label}” guardado en el gabinete #${IR_MODEL + 1}; ya suena en este preset.`);
+    irFile = null; irName = "";
+  };
+  return box;
 }
 
 // ---------- save ----------

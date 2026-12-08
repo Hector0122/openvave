@@ -166,3 +166,27 @@ Both got the ACK. Test on slot 30D (i = 119) after a full backup: the same bytes
 cycle (about 10 s off) the pedal showed `OPENVAVE TEST` in 30D (owner); writing the original name
 back left all 120 presets byte-identical to the backup. Right after the slot write, before the
 commit, a read of the slot already returned the new bytes.
+
+## IR load into a CAB model (observed, 2026-12-08)
+
+Captured from M-EFCS on Android over Bluetooth (btsnoop log; the BLE link carries the same
+`00 59` frames as USB, written to the vendor characteristic, replies as notifications):
+`captures/tankpro-fw40/20261208-ble-ir-upload.json`. The IR was a synthetic 44.1 kHz / 24-bit /
+mono file of 1024 samples, stored as CAB #58 (model 57); the pedal then listed it by its name.
+All writes are type **5** and each got the ACK.
+
+1. **File buffer**, type 5 at `0` × 6164 bytes, in chunks of 1015 (`0`, `0x3F7`, `0x7EE`, … the
+   last one 74 bytes):
+   - bytes 0–3 `CAB\0`; 4–17 name, ASCII padded with NUL (13 characters at most, M-EFCS cuts
+     longer names); 18–19 `01 32` (meaning unknown, sent unchanged);
+   - bytes 20–6163: 2048 samples, signed 24-bit little-endian, **exactly the file's samples**
+     (no conversion, no normalisation); a shorter file is padded with zeros.
+   M-EFCS sends this first with an empty name.
+2. **Audition**: type 5 at `0xA0000000`, one byte `02`.
+3. **Name**: the 20-byte header again (type 5 at `0`) with the name.
+4. **Store**: type 5 at `0xF0000000 + 0x100 + model`, one byte `00` (`0xF0000139` for model 57).
+   Only model 57 is confirmed; openvave refuses the others until a second one is checked.
+
+Before the upload M-EFCS read type 5 at `0xD0000000` (device info), `0x80000000`, `0x90000000`,
+`0xA0000000` and type 4 at `0x10000000`, `0x20000000`, `0x70200000`, `0x70600000` (not decoded;
+probably the CAB name list).

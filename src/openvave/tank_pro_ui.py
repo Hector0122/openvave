@@ -8,6 +8,7 @@ The installed app (not a development checkout) can update itself from the fork's
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -28,7 +29,14 @@ from pathlib import Path
 from typing import Any
 
 from openvave.errors import OpenvaveError, UnsafeCommandError
-from openvave.tank_pro import TankPro, blocks, chain, describe_model, preset_name
+from openvave.tank_pro import (
+    TankPro,
+    blocks,
+    chain,
+    describe_model,
+    preset_name,
+    read_ir_wav,
+)
 from openvave.tank_pro_models import BLOCKS, model_names
 
 Connect = Callable[[], TankPro]
@@ -102,6 +110,12 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
         index = int(index) if index is not None else (await pedal.global_block())[1]
         _keep(index, await pedal.read_stored(index))
         await pedal.save_current(index, change.get("name"))
+    elif kind == "ir":
+        model = int(change["model"])
+        await pedal.load_ir(
+            model, str(change["name"]), read_ir_wav(base64.b64decode(change["wav"]))
+        )
+        await pedal.set_model("CAB", model)  # so it sounds now in the current preset
     elif kind == "volume":
         await pedal.set_volume(int(change["value"]))
     else:

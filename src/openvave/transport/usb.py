@@ -90,7 +90,7 @@ class AlsaMidiTransport:
 
     async def write(self, frame: bytes) -> None:
         """Send one query, read or allowlisted edit-buffer write
-        (:mod:`openvave.protocol.tank_pro_writes`); any other frame raises
+        (:mod:`openvave.protocol.tank_pro_writes`, IR load included); any other frame raises
         :class:`UnsafeCommandError`."""
         if decode_frame(frame).command not in (QUERY, READ) and not is_allowed_write(frame):
             raise UnsafeCommandError("the USB transport sends no such write; frame not sent")
