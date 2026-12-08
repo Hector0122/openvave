@@ -399,10 +399,20 @@ def _parser() -> argparse.ArgumentParser:
     ui = sub.add_parser(
         "ui",
         parents=[common],
-        help="local web page to see and change the current TANK PRO preset (USB, never saves)",
+        help="local web page to edit, load and save TANK PRO presets (USB)",
     )
     ui.add_argument("--usb", action="store_true", required=True, help="the TANK PRO on USB")
     ui.add_argument("--port", type=int, default=8765, help="local port (default 8765)")
+    ui.add_argument(
+        "--open",
+        action="store_true",
+        help="open the page in an app window (reuses a server already running on the port)",
+    )
+    ui.add_argument(
+        "--install-launcher",
+        action="store_true",
+        help="add a 'TANK PRO' entry with icon to the desktop menu and exit",
+    )
     pedals.add_parsers(sub, common)
     mcp_command.add_parser(sub, common)
     return parser
@@ -1343,8 +1353,20 @@ def main(
     if args.command == "ui":
         from openvave import tank_pro_ui
 
-        server = tank_pro_ui.serve(args.port, lambda: TankPro.connect_usb(timeout=args.timeout))
-        print(f"TANK PRO: http://127.0.0.1:{server.server_address[1]}  (Ctrl+C to stop)")
+        if args.install_launcher:
+            print(f"launcher: {tank_pro_ui.install_launcher(args.port)}")
+            return 0
+        url = f"http://127.0.0.1:{args.port}"
+        try:
+            server = tank_pro_ui.serve(args.port, lambda: TankPro.connect_usb(timeout=args.timeout))
+        except OSError:
+            if not args.open:
+                raise
+            tank_pro_ui.open_window(url)  # already running: just show it
+            return 0
+        print(f"TANK PRO: {url}  (Ctrl+C to stop)")
+        if args.open:
+            tank_pro_ui.open_window(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

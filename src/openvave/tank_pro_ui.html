@@ -4,224 +4,354 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TANK PRO</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
-  :root { --bg:#14161a; --card:#1e2127; --line:#2e323a; --text:#e8e8ea; --dim:#9097a3; --on:#7c5cff; --err:#ff6b6b; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, sans-serif; }
-  header { display:flex; flex-wrap:wrap; gap:16px 28px; align-items:center; padding:16px 20px; border-bottom:1px solid var(--line); }
-  h1 { margin:0; font-size:22px; letter-spacing:.02em; }
-  .meta { color:var(--dim); }
-  #status { margin-left:auto; color:var(--dim); font-size:13px; }
-  #status.err { color:var(--err); }
-  main { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:14px; padding:20px; }
-  .block { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; opacity:.6; }
-  .block.on { opacity:1; border-color:var(--on); }
-  .top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-  .pos { color:var(--dim); font-size:12px; }
-  button.sw { font:600 14px system-ui; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:#2a2e36; color:var(--text); cursor:pointer; }
-  .on button.sw { background:var(--on); border-color:var(--on); }
-  .model { width:100%; margin:8px 0 10px; background:#2a2e36; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 6px; font-size:13px; }
-  .param { display:grid; grid-template-columns:70px 1fr 64px; gap:8px; align-items:center; margin:6px 0; font-size:13px; }
-  .param input[type=range] { width:100%; accent-color:var(--on); }
-  .param input[type=number] { width:100%; background:#2a2e36; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
-  .shown { text-align:right; color:var(--dim); font-variant-numeric:tabular-nums; }
-  label.vol { display:flex; gap:8px; align-items:center; }
-  #name { font:600 20px system-ui; background:transparent; color:var(--text); border:1px solid transparent; border-radius:6px; padding:2px 6px; width:14ch; }
-  #name:hover, #name:focus { border-color:var(--line); background:#2a2e36; }
-  button.save { font:600 14px system-ui; padding:7px 16px; border-radius:6px; border:1px solid var(--on); background:transparent; color:var(--text); cursor:pointer; }
-  button.save.confirm { background:var(--on); }
-  nav { display:flex; gap:8px; padding:12px 20px 0; }
-  nav button, #reload { font:600 14px system-ui; padding:6px 14px; border-radius:6px; border:1px solid var(--line); background:#2a2e36; color:var(--text); cursor:pointer; }
-  nav button[aria-selected=true] { background:var(--on); border-color:var(--on); }
-  #presets { padding:20px; }
-  #presets[hidden], main[hidden] { display:none; }
-  .tools { display:flex; gap:12px; align-items:center; margin-bottom:12px; }
-  .tools input { flex:1; max-width:320px; background:#2a2e36; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
-  .wrap { overflow-x:auto; }
-  table { border-collapse:collapse; width:100%; font-size:13px; }
-  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  th { color:var(--dim); font-weight:600; position:sticky; top:0; background:var(--bg); }
-  tr.current td { color:var(--on); font-weight:600; }
-  tbody tr { cursor:pointer; }
-  tbody tr:hover td, tbody tr:focus td { background:#232730; }
-  td.dim { color:var(--dim); }
+  :root {
+    --bg:#0f1013; --panel:#17191e; --panel2:#1e2128; --line:#2a2d35; --text:#ecebf0; --dim:#8e93a0;
+    --accent:#8b6cff; --accent2:#b9a6ff; --ok:#3ddc97; --err:#ff6b6b; --knob:#262a33;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, select { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  :focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:5; }
+  .brand { font-weight:800; letter-spacing:.12em; font-size:15px; }
+  .conn { display:flex; align-items:center; gap:6px; color:var(--dim); font-size:13px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--dim); }
+  .dot.ok { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .dot.err { background:var(--err); }
+  .preset { margin-left:auto; display:flex; align-items:center; gap:10px; }
+  .slot { font:700 13px ui-monospace, monospace; background:var(--accent); color:#fff; padding:4px 8px; border-radius:6px; }
+  #name { font-weight:700; font-size:18px; width:15ch; background:transparent; border:1px solid transparent; border-radius:6px; padding:3px 8px; }
+  #name:hover, #name:focus { border-color:var(--line); background:var(--panel2); }
+  .btn { padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); font-weight:600; }
+  .btn.primary { border-color:var(--accent); }
+  .btn.primary.armed { background:var(--accent); color:#fff; }
+  .btn:disabled { opacity:.5; cursor:default; }
+
+  nav { display:flex; gap:4px; padding:10px 20px 0; border-bottom:1px solid var(--line); }
+  nav button { background:none; border:none; padding:10px 14px; color:var(--dim); font-weight:600; border-bottom:2px solid transparent; }
+  nav button[aria-selected=true] { color:var(--text); border-bottom-color:var(--accent); }
+  .view { padding:20px; max-width:1200px; margin:0 auto; }
+  [hidden] { display:none !important; }
+
+  /* signal chain */
+  .chainbar { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:18px; }
+  .chain { display:flex; gap:6px; overflow-x:auto; padding:4px 2px 8px; flex:1; min-width:0; }
+  .tile { position:relative; flex:0 0 auto; width:96px; padding:10px 8px 8px; border-radius:10px; border:1px solid var(--line); background:var(--panel); text-align:left; }
+  .tile + .tile::before { content:""; position:absolute; left:-7px; top:50%; width:6px; height:2px; background:var(--line); }
+  .tile.sel { border-color:var(--accent); background:var(--panel2); }
+  .tile .led { position:absolute; top:8px; right:8px; width:14px; height:14px; border-radius:50%; border:1px solid var(--line); background:#24262c; padding:0; }
+  .tile.on .led { background:var(--accent); border-color:var(--accent2); box-shadow:0 0 10px var(--accent); }
+  .tile .b { font-weight:800; font-size:14px; letter-spacing:.04em; }
+  .tile .m { font-size:11px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile:not(.on) .b { color:var(--dim); }
+  .master { display:flex; gap:18px; align-items:center; }
+  .bpm { color:var(--dim); font-size:13px; text-align:center; }
+  .bpm b { display:block; color:var(--text); font-size:18px; }
+
+  /* block editor */
+  .editor { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .ed-head { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; margin-bottom:18px; }
+  .ed-head h2 { margin:0; font-size:20px; }
+  .ed-head .sub { color:var(--dim); font-size:13px; }
+  .switch { display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; border:1px solid var(--line); background:var(--panel2); font-weight:600; }
+  .switch .led { width:10px; height:10px; border-radius:50%; background:#3a3d46; }
+  .switch.on { border-color:var(--accent); }
+  .switch.on .led { background:var(--accent); box-shadow:0 0 8px var(--accent); }
+  .model { min-width:240px; flex:1; max-width:420px; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); }
+  .knobs { display:grid; grid-template-columns:repeat(auto-fill, minmax(96px, 1fr)); gap:18px 10px; }
+  .knob { display:flex; flex-direction:column; align-items:center; gap:4px; user-select:none; touch-action:none; }
+  .knob svg { width:64px; height:64px; cursor:ns-resize; }
+  .knob .label { font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; }
+  .knob .val { font:600 14px ui-monospace, monospace; background:none; border:1px solid transparent; border-radius:4px; width:84px; text-align:center; padding:1px 2px; }
+  .knob .val:hover, .knob .val:focus { border-color:var(--line); background:var(--panel2); }
+  .toggle { display:flex; flex-direction:column; align-items:center; gap:8px; padding-top:10px; }
+  .hint { color:var(--dim); font-size:12px; margin-top:16px; }
+
+  /* presets */
+  .tools { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:16px; }
+  .tools input { flex:1; min-width:200px; max-width:360px; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel2); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px; }
+  .card { text-align:left; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--panel); display:grid; grid-template-columns:auto 1fr; gap:2px 10px; }
+  .card:hover { border-color:#3b3f4a; background:var(--panel2); }
+  .card.cur { border-color:var(--accent); }
+  .card .s { grid-row:span 2; font:700 13px ui-monospace, monospace; color:var(--accent2); align-self:center; min-width:3ch; }
+  .card .n { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card .d { color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .empty { color:var(--dim); padding:30px 0; text-align:center; }
+  .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line); padding:10px 16px; border-radius:10px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
+  .toast.show { opacity:1; }
+  .toast.err { border-color:var(--err); }
+  .update { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; padding:10px 20px; background:#231d3d; border-bottom:1px solid var(--accent); }
+  .update span { flex:1; min-width:200px; }
+  @media (max-width:640px) { .preset { margin-left:0; width:100%; } #name { flex:1; width:auto; } }
 </style>
 </head>
 <body>
 <header>
-  <h1><span id="slot" class="meta"></span> <input id="name" maxlength="20" aria-label="nombre del preset" spellcheck="false"></h1>
-  <button id="save" class="save">Guardar</button>
-  <label class="vol">VOL <input id="vol" type="range" min="0" max="100"> <span id="volv"></span></label>
-  <span class="meta">BPM <span id="bpm"></span></span>
-  <span id="status">conectando…</span>
-</header>
-<nav role="tablist">
-  <button role="tab" id="tab-current" aria-selected="true">Preset actual</button>
-  <button role="tab" id="tab-presets" aria-selected="false">Mis presets</button>
-</nav>
-<main id="chain"></main>
-<section id="presets" hidden>
-  <div class="tools">
-    <button id="reload">Leer los 120 presets</button>
-    <input id="filter" type="search" placeholder="Buscar por nombre, amp, gabinete…" aria-label="buscar">
-    <span id="pstatus" class="meta"></span>
-    <span class="meta">Clic en un preset para cargarlo (lo que no hayas guardado del actual se pierde)</span>
+  <span class="brand">TANK PRO</span>
+  <span class="conn"><span id="dot" class="dot"></span><span id="conn">conectando…</span></span>
+  <div class="preset">
+    <span id="slot" class="slot">—</span>
+    <input id="name" maxlength="20" spellcheck="false" aria-label="Nombre del preset">
+    <button id="save" class="btn primary" disabled>Guardar</button>
   </div>
-  <div class="wrap"><table>
-    <thead><tr><th>Slot</th><th>Nombre</th><th>AMP</th><th>DS</th><th>CAB</th><th>Encendidos</th><th>VOL</th></tr></thead>
-    <tbody id="rows"></tbody>
-  </table></div>
+</header>
+<div id="update" class="update" role="status" hidden>
+  <span id="update-text"></span>
+  <button id="update-btn" class="btn primary">Actualizar</button>
+</div>
+<nav role="tablist">
+  <button role="tab" id="t-edit" aria-selected="true">Editar</button>
+  <button role="tab" id="t-list" aria-selected="false">Mis presets</button>
+</nav>
+
+<section id="v-edit" class="view">
+  <div class="chainbar">
+    <div id="chain" class="chain" role="list" aria-label="Cadena de efectos"></div>
+    <div class="master">
+      <div id="vol"></div>
+      <div class="bpm">BPM<b id="bpm">—</b></div>
+    </div>
+  </div>
+  <div id="editor" class="editor"></div>
+  <p class="hint">Arrastra una perilla hacia arriba o abajo, usa la rueda del mouse o escribe el valor. Los cambios suenan al momento en la pedalera; se quedan solo si pulsas <b>Guardar</b>.</p>
 </section>
+
+<section id="v-list" class="view" hidden>
+  <div class="tools">
+    <input id="filter" type="search" placeholder="Buscar por nombre, amplificador o gabinete…" aria-label="Buscar presets">
+    <button id="reload" class="btn">Volver a leer</button>
+    <span id="lstatus" class="conn"></span>
+  </div>
+  <div id="grid" class="grid"></div>
+</section>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
 <script>
-// Ranges and units seen on the pedal (specs/protocol/tank-pro.md); others get a plain number box.
+const BLOCK_NAMES = { WAH:"Wah", FX1:"Efecto 1", FX2:"Efecto 2", DS:"Distorsión", AMP:"Amplificador", CAB:"Gabinete", EQ:"Ecualizador", MOD:"Modulación", DLY:"Delay", REV:"Reverb" };
+const $ = id => document.getElementById(id);
+let state = null, models = {}, selected = "AMP", busy = false, interacting = false, presets = [];
+
+// Range and display of each value (units confirmed on the pedal; see specs/protocol/tank-pro.md).
 function spec(block, model, name, values) {
-  if (block === "EQ" && model <= 2) return { min:-24, max:24, show:v => (v/2).toFixed(1) + " dB" };
-  if (name === "Sync") return { min:0, max:1, show:v => v ? "on" : "off" };
-  if (block === "MOD" && name === "Speed") return values.Sync ? { show:v => "nota " + v } : { min:1, max:100, show:v => (v/10).toFixed(1) };
-  if (block === "DLY" && name === "Time") return values.Sync ? { show:v => "nota " + v } : { show:v => (v/1000).toFixed(3) + " s" };
-  if (block === "CAB" && name === "Hcut") return { show:v => (v/10).toFixed(1) + "k" };
-  if (block === "CAB" && name === "Lcut") return { show:v => v + " Hz" };
-  if (name === "S-Bpm") return { show:v => v };
-  return { min:0, max:100, show:v => v };
+  if (block === "EQ" && model <= 2) return { min:-24, max:24, show:v => (v > 0 ? "+" : "") + (v/2).toFixed(1) + " dB", parse:t => Math.round(parseFloat(t)*2), center:true };
+  if (name === "Sync") return { toggle:true };
+  if (name === "Detect") return { min:0, max:1, show:v => ["Input", "PreGate"][v] ?? v };
+  if (name === "S-Bpm") return { min:40, max:250, show:v => v + " bpm" };
+  if (name === "Speed" && !values.Sync) return { min:1, max:100, show:v => (v/10).toFixed(1), parse:t => Math.round(parseFloat(t)*10) };
+  if (name === "Time" && block === "DLY" && !values.Sync) return { min:20, max:2000, step:10, show:v => v >= 1000 ? (v/1000).toFixed(2) + " s" : v + " ms" };
+  if ((name === "Speed" || name === "Time") && values.Sync) return { min:0, max:20, show:v => "nota " + v };
+  if (block === "CAB" && name === "Hcut") return { min:50, max:180, show:v => (v/10).toFixed(1) + " kHz", parse:t => Math.round(parseFloat(t)*10) };
+  if (block === "CAB" && name === "Lcut") return { min:20, max:500, step:5, show:v => v + " Hz" };
+  return { min:0, max:100, show:v => String(v) };
 }
 
-let busy = false, editing = false, models = {};
-const $ = id => document.getElementById(id);
+// ---------- server ----------
+function toast(text, err) {
+  const t = $("toast"); t.textContent = text; t.className = "toast show" + (err ? " err" : "");
+  clearTimeout(t.timer); t.timer = setTimeout(() => t.className = "toast", err ? 5000 : 2500);
+}
+function online(ok, text) { $("dot").className = "dot " + (ok ? "ok" : "err"); $("conn").textContent = text; }
 
-function status(text, err) { $("status").textContent = text; $("status").className = err ? "err" : ""; }
-
-async function call(path, body) {
+async function api(path, body) {
+  const r = await fetch(path, body ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) } : {});
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || "error " + r.status);
+  return data;
+}
+async function refresh(change) {
   busy = true;
   try {
-    const r = await fetch(path, body ? { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body) } : {});
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.status);
-    render(data);
-    if (!body || body.kind !== "save") status("al día " + new Date().toLocaleTimeString() + " · cambios sin guardar hasta que pulses Guardar");
-  } catch (e) { status("error: " + e.message, true); }
-  finally { busy = false; }
+    state = change ? await api("/api/change", change) : await api("/api/preset");
+    online(true, "conectada");
+    render();
+  } catch (e) {
+    online(false, e.message.includes("busy") ? "otro programa está usando la pedalera" : "sin conexión: " + e.message);
+    if (change) toast("No se pudo aplicar: " + e.message, true);
+  } finally { busy = false; }
 }
+const change = c => refresh(c);
 
-const change = c => call("/api/change", c);
-
-function render(p) {
-  currentName = p.name;
-  if (document.activeElement !== $("name") && !nameEdited) $("name").value = p.name;
-  $("slot").textContent = p.slot;
-  $("save").textContent = saveArmed ? `¿Guardar en ${p.slot}? Sí` : `Guardar en ${p.slot}`;
-  if (document.activeElement !== $("vol")) $("vol").value = p.volume;
-  $("volv").textContent = p.volume;
-  $("bpm").textContent = p.bpm;
-  const byName = Object.fromEntries(p.blocks.map(b => [b.block, b]));
-  const main = $("chain");
-  main.replaceChildren(...p.chain.map((name, pos) => card(byName[name], pos)));
-}
-
-function card(b, pos) {
-  const el = document.createElement("section");
-  el.className = "block" + (b.on ? " on" : "");
-  el.innerHTML = `<div class="top"><button class="sw" aria-pressed="${b.on}">${b.block}</button><span class="pos">${pos + 1}</span></div>
-    <select class="model" aria-label="modelo de ${b.block}"></select>`;
-  el.querySelector("button").onclick = () => change({ kind:"switch", block:b.block, on:!b.on });
-  const select = el.querySelector("select");
-  (models[b.block] || []).forEach((name, i) => select.add(new Option(`${i + 1}. ${name}`, i)));
-  select.value = b.model;
-  select.onfocus = () => { editing = true; };
-  select.onblur = () => { editing = false; };
-  select.onchange = () => { editing = false; change({ kind:"model", block:b.block, model:+select.value }); };
-  const values = Object.fromEntries(b.params.map(p => [p.name, p.value]));
-  for (const p of b.params) {
-    const s = spec(b.block, b.model, p.name, values);
-    const row = document.createElement("div");
-    row.className = "param";
-    const input = document.createElement("input");
-    if (s.min !== undefined) { input.type = "range"; input.min = s.min; input.max = s.max; }
-    else input.type = "number";
-    input.value = p.value;
-    input.setAttribute("aria-label", `${b.block} ${p.name}`);
-    const shown = document.createElement("span");
-    shown.className = "shown";
-    shown.textContent = s.show(p.value);
-    input.oninput = () => { editing = true; shown.textContent = s.show(+input.value); };
-    input.onchange = () => { editing = false; change({ kind:"value", block:b.block, index:p.index, value:+input.value }); };
-    row.append(Object.assign(document.createElement("span"), { textContent:p.name }), input, shown);
-    el.append(row);
+// ---------- knob ----------
+function knob({ label, value, s, onSet }) {
+  const el = document.createElement("div"); el.className = "knob";
+  const min = s.min, max = s.max, step = s.step || 1;
+  const frac = v => (Math.min(max, Math.max(min, v)) - min) / (max - min);
+  const arc = (a0, a1) => { const p = a => [32 + 24*Math.cos(a), 32 + 24*Math.sin(a)];
+    const [x0,y0] = p(a0), [x1,y1] = p(a1); return `M${x0} ${y0} A24 24 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1}`; };
+  const A0 = Math.PI*0.75, SPAN = Math.PI*1.5;
+  el.innerHTML = `<svg viewBox="0 0 64 64" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="${min}" aria-valuemax="${max}">
+    <path d="${arc(A0, A0 + SPAN)}" stroke="#2f333d" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path class="fill" stroke="var(--accent)" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <circle cx="32" cy="32" r="17" fill="var(--knob)" stroke="#3a3e48"/>
+    <line class="ptr" x1="32" y1="32" x2="32" y2="19" stroke="#ecebf0" stroke-width="3" stroke-linecap="round"/></svg>
+    <span class="label">${label}</span><input class="val" aria-label="${label} (valor)">`;
+  const svg = el.querySelector("svg"), fill = el.querySelector(".fill"), ptr = el.querySelector(".ptr"), box = el.querySelector(".val");
+  let v = value, sent = value, timer;
+  function draw() {
+    const f = frac(v), a = A0 + SPAN*f, start = s.center ? A0 + SPAN*frac(0) : A0;
+    fill.setAttribute("d", Math.abs(a - start) < 0.01 ? "" : arc(Math.min(start, a), Math.max(start, a)));
+    ptr.setAttribute("transform", `rotate(${(a - A0)*180/Math.PI - 135} 32 32)`);
+    svg.setAttribute("aria-valuenow", v); svg.setAttribute("aria-valuetext", s.show(v));
+    if (document.activeElement !== box) box.value = s.show(v);
   }
+  function set(nv, now) {
+    nv = Math.round(Math.min(max, Math.max(min, nv)) / step) * step;
+    if (nv === v && !now) return; v = nv; draw();
+    clearTimeout(timer);
+    const push = () => { if (v !== sent) { sent = v; onSet(v); } };
+    now ? push() : (timer = setTimeout(push, 150));
+  }
+  svg.addEventListener("pointerdown", e => {
+    interacting = true; svg.setPointerCapture(e.pointerId); const y0 = e.clientY, v0 = v;
+    svg.onpointermove = ev => set(v0 + (y0 - ev.clientY) / 150 * (max - min));
+    svg.onpointerup = () => { svg.onpointermove = null; interacting = false; set(v, true); };
+  });
+  svg.addEventListener("wheel", e => { e.preventDefault(); set(v + (e.deltaY < 0 ? step : -step) * (e.shiftKey ? 1 : Math.max(1, Math.round((max - min) / 100)))); }, { passive:false });
+  svg.addEventListener("keydown", e => {
+    const d = { ArrowUp:1, ArrowRight:1, ArrowDown:-1, ArrowLeft:-1, PageUp:10, PageDown:-10 }[e.key];
+    if (d) { e.preventDefault(); set(v + d*step); }
+  });
+  box.onfocus = () => { interacting = true; box.select(); };
+  box.onblur = () => { interacting = false; draw(); };
+  box.onkeydown = e => { if (e.key === "Enter") box.blur(); if (e.key === "Escape") { box.value = s.show(v); box.blur(); } };
+  box.onchange = () => { const n = s.parse ? s.parse(box.value) : Math.round(parseFloat(box.value)); if (!isNaN(n)) set(n, true); };
+  draw();
   return el;
 }
 
-let presets = [], currentName = "", nameEdited = false, saveArmed = false, armTimer;
-$("name").oninput = () => { nameEdited = $("name").value !== currentName; };
-$("save").onclick = async () => {
-  if (!saveArmed) {
-    saveArmed = true; $("save").classList.add("confirm");
-    $("save").textContent = `¿Guardar en ${$("slot").textContent}? Sí`;
-    clearTimeout(armTimer);
-    armTimer = setTimeout(() => { saveArmed = false; $("save").classList.remove("confirm"); $("save").textContent = `Guardar en ${$("slot").textContent}`; }, 4000);
-    return;
-  }
-  clearTimeout(armTimer); saveArmed = false; $("save").classList.remove("confirm");
-  const name = $("name").value.trim();
-  if (!/^[\x20-\x7e]{1,20}$/.test(name)) { status("nombre: 1–20 letras sin acentos", true); return; }
-  await change({ kind:"save", name });
-  nameEdited = false;
-  presets = [];
-  status("guardado en " + $("slot").textContent + " · copia del anterior en ~/.local/share/openvave/backups/tankpro-slots");
-};
-function showTab(which) {
-  $("tab-current").setAttribute("aria-selected", which === "current");
-  $("tab-presets").setAttribute("aria-selected", which === "presets");
-  $("chain").hidden = which !== "current";
-  $("presets").hidden = which !== "presets";
-  if (which === "presets" && !presets.length) loadPresets();
+// ---------- render ----------
+function render() {
+  if (!state || interacting) return;
+  $("slot").textContent = state.slot;
+  if (document.activeElement !== $("name") && !$("name").dataset.edited) $("name").value = state.name;
+  $("save").disabled = false;
+  if (!$("save").classList.contains("armed")) $("save").textContent = `Guardar en ${state.slot}`;
+  $("bpm").textContent = state.bpm;
+  $("vol").replaceChildren(knob({ label:"Volumen", value:state.volume, s:{ min:0, max:100, show:v => String(v) }, onSet:v => change({ kind:"volume", value:v }) }));
+  const byName = Object.fromEntries(state.blocks.map(b => [b.block, b]));
+  $("chain").replaceChildren(...state.chain.map(name => tile(byName[name])));
+  editor(byName[selected]);
+  for (const c of document.querySelectorAll(".card")) c.classList.toggle("cur", +c.dataset.index === state.index);
 }
-$("tab-current").onclick = () => showTab("current");
-$("tab-presets").onclick = () => showTab("presets");
 
+function tile(b) {
+  const el = document.createElement("div");
+  el.className = "tile" + (b.on ? " on" : "") + (b.block === selected ? " sel" : "");
+  el.setAttribute("role", "listitem");
+  el.innerHTML = `<button class="led" aria-label="${b.on ? "Apagar" : "Encender"} ${BLOCK_NAMES[b.block]}" aria-pressed="${b.on}"></button>
+    <div class="b">${b.block}</div><div class="m">${b.model_name ?? "modelo " + (b.model + 1)}</div>`;
+  el.querySelector(".led").onclick = e => { e.stopPropagation(); change({ kind:"switch", block:b.block, on:!b.on }); };
+  el.onclick = () => { selected = b.block; render(); };
+  el.tabIndex = 0; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.onclick(); } };
+  return el;
+}
+
+function editor(b) {
+  const ed = $("editor"); ed.replaceChildren();
+  const head = document.createElement("div"); head.className = "ed-head";
+  const h = document.createElement("h2"); h.textContent = BLOCK_NAMES[b.block];
+  const sub = document.createElement("span"); sub.className = "sub"; sub.textContent = b.block;
+  const sw = document.createElement("button"); sw.className = "switch" + (b.on ? " on" : "");
+  sw.innerHTML = `<span class="led"></span>${b.on ? "Encendido" : "Apagado"}`; sw.setAttribute("aria-pressed", b.on);
+  sw.onclick = () => change({ kind:"switch", block:b.block, on:!b.on });
+  const sel = document.createElement("select"); sel.className = "model"; sel.setAttribute("aria-label", "Modelo de " + BLOCK_NAMES[b.block]);
+  (models[b.block] || []).forEach((n, i) => sel.add(new Option(`${i + 1}. ${n}`, i)));
+  sel.value = b.model;
+  sel.onfocus = () => interacting = true; sel.onblur = () => interacting = false;
+  sel.onchange = () => { interacting = false; change({ kind:"model", block:b.block, model:+sel.value }); };
+  head.append(h, sub, sw, sel);
+  const grid = document.createElement("div"); grid.className = "knobs";
+  const values = Object.fromEntries(b.params.map(p => [p.name, p.value]));
+  for (const p of b.params) {
+    const s = spec(b.block, b.model, p.name, values);
+    if (s.toggle) {
+      const t = document.createElement("div"); t.className = "toggle";
+      const bt = document.createElement("button"); bt.className = "switch" + (p.value ? " on" : "");
+      bt.innerHTML = `<span class="led"></span>${p.value ? "Sí" : "No"}`; bt.setAttribute("aria-pressed", !!p.value);
+      bt.onclick = () => change({ kind:"value", block:b.block, index:p.index, value:p.value ? 0 : 1 });
+      const l = document.createElement("span"); l.className = "label"; l.textContent = p.name;
+      l.style.cssText = "font-size:12px;color:var(--dim);text-transform:uppercase"; t.append(bt, l); grid.append(t);
+    } else grid.append(knob({ label:p.name, value:p.value, s, onSet:v => change({ kind:"value", block:b.block, index:p.index, value:v }) }));
+  }
+  if (!b.params.length) grid.textContent = "Este modelo no tiene parámetros conocidos todavía.";
+  ed.append(head, grid);
+}
+
+// ---------- save ----------
+$("name").oninput = () => { $("name").dataset.edited = $("name").value !== state?.name ? "1" : ""; };
+$("save").onclick = async () => {
+  const btn = $("save");
+  if (!btn.classList.contains("armed")) {
+    btn.classList.add("armed"); btn.textContent = `¿Guardar en ${state.slot}? Sí`;
+    btn.timer = setTimeout(() => { btn.classList.remove("armed"); render(); }, 4000); return;
+  }
+  clearTimeout(btn.timer); btn.classList.remove("armed");
+  const name = $("name").value.trim();
+  if (!/^[\x20-\x7e]{1,20}$/.test(name)) { toast("El nombre lleva de 1 a 20 letras, sin acentos ni ñ", true); return; }
+  await refresh({ kind:"save", name });
+  $("name").dataset.edited = "";
+  presets = [];
+  toast(`Guardado en ${state.slot}. Se guardó una copia del anterior.`);
+};
+
+// ---------- presets ----------
+function showTab(t) {
+  for (const [k, id] of [["edit", "t-edit"], ["list", "t-list"]]) { $(id).setAttribute("aria-selected", t === k); $("v-" + k).hidden = t !== k; }
+  if (t === "list" && !presets.length) loadPresets();
+}
+$("t-edit").onclick = () => showTab("edit");
+$("t-list").onclick = () => showTab("list");
 async function loadPresets() {
-  busy = true;
-  $("reload").disabled = true;
-  $("pstatus").textContent = "leyendo… (unos 6 s)";
-  try {
-    const r = await fetch("/api/presets");
-    const data = await r.json();
-    if (!r.ok) throw new Error(data.error || r.status);
-    presets = data;
-    $("pstatus").textContent = `${data.length} presets · leídos ${new Date().toLocaleTimeString()}`;
-    renderPresets();
-  } catch (e) { $("pstatus").textContent = "error: " + e.message; }
+  busy = true; $("reload").disabled = true; $("lstatus").textContent = "leyendo los 120 presets… (unos 6 s)";
+  try { presets = await api("/api/presets"); $("lstatus").textContent = `${presets.length} presets`; renderPresets(); }
+  catch (e) { $("lstatus").textContent = "error: " + e.message; }
   finally { busy = false; $("reload").disabled = false; }
 }
 $("reload").onclick = loadPresets;
 $("filter").oninput = () => renderPresets();
-
 function renderPresets() {
   const q = $("filter").value.toLowerCase();
-  const cell = (text, cls) => Object.assign(document.createElement("td"), { textContent:text ?? "—", className:cls || "" });
-  $("rows").replaceChildren(...presets
-    .filter(p => !q || [p.slot, p.name, p.amp, p.ds, p.cab].join(" ").toLowerCase().includes(q))
-    .map(p => {
-      const tr = document.createElement("tr");
-      if (p.name === currentName) tr.className = "current";
-      tr.tabIndex = 0;
-      tr.title = "Cargar " + p.slot + " en la pedalera";
-      tr.onclick = tr.onkeydown = e => {
-        if (e.type === "keydown" && e.key !== "Enter") return;
-        change({ kind:"load", index:p.index }).then(() => renderPresets());
-      };
-      tr.append(cell(p.slot), cell(p.name), cell(p.on.includes("AMP") ? p.amp : "(apagado)", p.on.includes("AMP") ? "" : "dim"),
-        cell(p.on.includes("DS") ? p.ds : "—", "dim"), cell(p.on.includes("CAB") ? p.cab : "—", "dim"),
-        cell(p.on.join(" · "), "dim"), cell(p.volume));
-      return tr;
-    }));
+  const rows = presets.filter(p => !q || [p.slot, p.name, p.amp, p.ds, p.cab].join(" ").toLowerCase().includes(q));
+  if (!rows.length) { $("grid").innerHTML = `<div class="empty">Nada coincide con “${q.replace(/[<&]/g, "")}”.</div>`; return; }
+  $("grid").replaceChildren(...rows.map(p => {
+    const c = document.createElement("button"); c.className = "card" + (state && p.index === state.index ? " cur" : ""); c.dataset.index = p.index;
+    c.innerHTML = `<span class="s"></span><span class="n"></span><span class="d"></span>`;
+    c.querySelector(".s").textContent = p.slot; c.querySelector(".n").textContent = p.name;
+    c.querySelector(".d").textContent = p.on.includes("AMP") ? p.amp : p.on.join(" · ") || "todo apagado";
+    c.title = `Cargar ${p.slot} en la pedalera`;
+    c.onclick = async () => { await refresh({ kind:"load", index:p.index }); toast(`Cargado ${p.slot} · ${p.name}`); renderPresets(); };
+    return c;
+  }));
 }
 
-$("vol").oninput = () => { $("volv").textContent = $("vol").value; };
-$("vol").onchange = () => change({ kind:"volume", value:+$("vol").value });
+// ---------- updates ----------
+async function checkUpdate() {
+  try {
+    const u = await api("/api/update");
+    if (!u.offer) return;
+    $("update-text").textContent = `Hay una versión nueva: ${u.offer.version} (tienes ${u.current}).`;
+    $("update").hidden = false;
+  } catch { /* sin internet: no pasa nada */ }
+}
+$("update-btn").onclick = async () => {
+  const btn = $("update-btn"); btn.disabled = true; btn.textContent = "Actualizando…";
+  try {
+    const r = await api("/api/update", {});
+    $("update-text").textContent = `Instalada la ${r.installed}. Reiniciando…`;
+    // The server restarts half a second after answering; wait for the new one.
+    setTimeout(() => { const back = setInterval(async () => { try { await fetch("/api/models"); clearInterval(back); location.reload(); } catch {} }, 1000); }, 2000);
+  } catch (e) { btn.disabled = false; btn.textContent = "Reintentar"; toast("No se pudo actualizar: " + e.message, true); }
+};
+checkUpdate();
 
-fetch("/api/models").then(r => r.json()).then(m => { models = m; call("/api/preset"); });
-// Follow changes made on the pedal by hand.
-setInterval(() => { if (!busy && !editing && $("presets").hidden) call("/api/preset"); }, 3000);
+// ---------- start ----------
+api("/api/models").then(m => { models = m; refresh(); }).catch(e => online(false, "sin servidor: " + e.message));
+setInterval(() => { if (!busy && !interacting && !$("v-edit").hidden) refresh(); }, 3000);
 </script>
 </body>
 </html>

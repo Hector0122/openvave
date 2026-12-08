@@ -309,6 +309,20 @@ def test_ui_api_changes_the_pedal_and_shows_it(pedal: Pedal) -> None:
                 post(bad)
             assert err.value.code == 400
         assert bytes(pedal.current) == before
+        with urllib.request.urlopen(base + "/icon.svg", timeout=5) as icon:
+            assert icon.headers["Content-Type"] == "image/svg+xml" and b"<svg" in icon.read()
+        # Another web site can post text/plain without a CORS preflight, or rebind its DNS name.
+        sneaky = json.dumps({"kind": "switch", "block": "REV", "on": False}).encode()
+        pedal.commands.clear()
+        for headers in (
+            {"Content-Type": "text/plain"},
+            {"Content-Type": "application/json", "Host": "evil.example:80"},
+        ):
+            request = urllib.request.Request(base + "/api/change", sneaky, headers)
+            with pytest.raises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(request, timeout=5)
+            assert err.value.code == 403
+        assert pedal.commands == [] and pedal.current[53] == 1
     finally:
         server.shutdown()
         server.server_close()

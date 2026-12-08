@@ -1,16 +1,28 @@
-"""``openvave ui --usb``: a local web page to see and change the TANK PRO's current preset.
+"""``openvave ui --usb``: a local web page to edit, load and save TANK PRO presets.
 
 Serves one page and a small JSON API on 127.0.0.1. Every request opens its own USB session, so the
-pedal stays usable by hand between requests. Changes are never saved on the pedal.
+pedal stays usable by hand between requests. Edits only sound on the pedal until the page's save.
+The installed app (not a development checkout) can update itself from the fork's GitHub releases.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.request
+import webbrowser
 from collections.abc import Callable
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from importlib import metadata
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -129,15 +141,38 @@ def handle(connect: Connect, change: dict[str, Any] | None) -> dict[str, Any]:
     return {**preset_json(data), "index": global_block[1], "slot": slot_label(global_block[1])}
 
 
+def update_status() -> dict[str, Any]:
+    current = installed_version()
+    able = can_update()
+    return {"current": current, "can_update": able, "offer": find_update(current) if able else None}
+
+
+def apply_update() -> dict[str, Any]:
+    """Install the newer release and restart the server on it."""
+    if not can_update():
+        raise ValueError("this copy is a development checkout; update it with git")
+    offer = find_update(installed_version())
+    if offer is None:
+        raise ValueError("no newer release")
+    install_update(offer)
+    restart_later()
+    return {"installed": offer["version"]}
+
+
 def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/":
                 page = files("openvave").joinpath("tank_pro_ui.html").read_bytes()
                 self._send(200, page, "text/html; charset=utf-8")
+            elif self.path == "/icon.svg":
+                icon = files("openvave").joinpath("tank_pro_icon.svg").read_bytes()
+                self._send(200, icon, "image/svg+xml")
             elif self.path == "/api/models":
                 body = json.dumps({b: model_names(b) for b in BLOCKS}).encode()
                 self._send(200, body, "application/json")
+            elif self.path == "/api/update":
+                self._answer(update_status)
             elif self.path == "/api/presets":
                 self._answer(lambda: handle_presets(connect))
             elif self.path == "/api/preset":
@@ -146,6 +181,19 @@ def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
                 self._send(404, b"not found", "text/plain")
 
         def do_POST(self) -> None:  # noqa: N802
+            # Only this page may post: a JSON body needs a CORS preflight that other sites never
+            # get past, and the Host check stops DNS rebinding.
+            port = self.server.server_port  # type: ignore[attr-defined]
+            json_body = self.headers.get("Content-Type", "").startswith("application/json")
+            if not json_body or self.headers.get("Host") not in (
+                f"127.0.0.1:{port}",
+                f"localhost:{port}",
+            ):
+                self._send(403, b'{"error": "forbidden"}', "application/json")
+                return
+            if self.path == "/api/update":
+                self._answer(apply_update)
+                return
             if self.path != "/api/change":
                 self._send(404, b"not found", "text/plain")
                 return
@@ -181,3 +229,142 @@ def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
 def serve(port: int, connect: Connect = TankPro.connect_usb) -> HTTPServer:
     """A server bound to 127.0.0.1 (one request at a time); call ``serve_forever()`` on it."""
     return HTTPServer(("127.0.0.1", port), make_handler(connect))
+
+
+# ---------- app window and launcher ----------
+
+APP_ID = "openvave-tank-pro"
+
+
+def open_window(url: str) -> None:
+    """Show the page in its own window (Chrome/Chromium app mode), or in the default browser."""
+    for browser in ("google-chrome", "chromium", "chromium-browser", "brave-browser"):
+        path = shutil.which(browser)
+        if path:
+            subprocess.Popen(  # noqa: S603
+                [path, f"--app={url}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return
+    webbrowser.open(url)
+
+
+def install_launcher(port: int, home: Path | None = None) -> Path:
+    """Write a desktop-menu entry with the icon that runs this installation's ``openvave``."""
+    data = (
+        home / ".local" / "share"
+        if home
+        else Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    )
+    icon = data / "icons" / "hicolor" / "scalable" / "apps" / f"{APP_ID}.svg"
+    icon.parent.mkdir(parents=True, exist_ok=True)
+    icon.write_bytes(files("openvave").joinpath("tank_pro_icon.svg").read_bytes())
+    command = Path(sys.executable).parent / "openvave"
+    entry = data / "applications" / f"{APP_ID}.desktop"
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    entry.write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=TANK PRO\n"
+        "Comment=Edita, carga y guarda los presets de la pedalera\n"
+        f"Exec={command} ui --usb --open --port {port}\n"
+        f"Icon={icon}\n"
+        "Terminal=false\n"
+        "Categories=AudioVideo;Audio;\n"
+    )
+    return entry
+
+
+# ---------- updates from GitHub releases ----------
+
+RELEASES = "https://api.github.com/repos/Hector0122/openvave/releases?per_page=30"
+TAG_PREFIX = "tankpro-v"
+Fetch = Callable[[str], bytes]
+
+
+def _fetch(url: str) -> bytes:
+    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(request, timeout=20) as answer:  # noqa: S310 (https only)
+        return bytes(answer.read())
+
+
+def _version(text: str) -> tuple[int, int, int] | None:
+    found = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", text.strip())
+    return (int(found[1]), int(found[2]), int(found[3])) if found else None
+
+
+def is_newer(tag_version: str, current: str) -> bool:
+    """``0.10.0`` vs ``0.9.2`` → True. Anything that is not x.y.z counts as not newer."""
+    new, old = _version(tag_version), _version(current)
+    return bool(new and old and new > old)
+
+
+def installed_version() -> str:
+    return metadata.version("openvave")
+
+
+def can_update() -> bool:
+    """Only an installed wheel updates itself; a development checkout (editable) never does."""
+    try:
+        direct = metadata.distribution("openvave").read_text("direct_url.json")
+    except metadata.PackageNotFoundError:
+        return False
+    return not (direct and json.loads(direct).get("dir_info", {}).get("editable"))
+
+
+def find_update(current: str, fetch: Fetch = _fetch) -> dict[str, Any] | None:
+    """The newest ``tankpro-v*`` release with a wheel, when newer than ``current``; else None
+    (also offline or when GitHub is rate-limiting)."""
+    try:
+        releases = json.loads(fetch(RELEASES))
+    except (OSError, ValueError):
+        return None
+    for release in releases:
+        tag = str(release.get("tag_name", ""))
+        if release.get("draft") or release.get("prerelease") or not tag.startswith(TAG_PREFIX):
+            continue
+        wheels = [a for a in release.get("assets", []) if str(a.get("name", "")).endswith(".whl")]
+        version = tag.removeprefix(TAG_PREFIX)
+        if not wheels or not is_newer(version, current):
+            return None
+        wheel = wheels[0]
+        return {
+            "version": version,
+            "url": wheel["browser_download_url"],
+            "name": wheel["name"],
+            "size": wheel.get("size", 0),
+            "digest": wheel.get("digest") or "",
+            "page": release.get("html_url", ""),
+        }
+    return None
+
+
+def install_update(
+    offer: dict[str, Any],
+    fetch: Fetch = _fetch,
+    run: Callable[[list[str]], int] = lambda cmd: subprocess.call(cmd),  # noqa: S603
+) -> None:
+    """Download the release wheel, check it, and install it into this Python environment."""
+    if not str(offer["url"]).startswith(
+        "https://github.com/Hector0122/openvave/releases/download/"
+    ):
+        raise ValueError("update url is not a release of Hector0122/openvave")
+    wheel = fetch(offer["url"])
+    if offer.get("size") and len(wheel) != offer["size"]:
+        raise OpenvaveError("La descarga de la actualización llegó incompleta")
+    digest = str(offer.get("digest", ""))
+    if digest.startswith("sha256:") and hashlib.sha256(wheel).hexdigest() != digest[7:]:
+        raise OpenvaveError("La actualización descargada no coincide con la publicada")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / Path(str(offer["name"])).name
+        path.write_bytes(wheel)
+        if run([sys.executable, "-m", "pip", "install", "--quiet", "--upgrade", str(path)]):
+            raise OpenvaveError("No se pudo instalar la actualización")
+
+
+def restart_later(delay: float = 0.5) -> None:
+    """Run this same command again (the new version) once the current answer has gone out."""
+    argv = [sys.executable, "-m", "openvave", *(a for a in sys.argv[1:] if a != "--open")]
+    threading.Timer(delay, lambda: os.execv(sys.executable, argv)).start()  # noqa: S606

@@ -31,7 +31,7 @@
 | [`preset copy`](#preset-copy) | **persistent** | copy one stored preset to another slot (`--unsafe`) |
 | [`preset swap`](#preset-swap) | **persistent** | exchange two stored presets (`--unsafe`) |
 | [`preset import`](#preset-import) | **persistent** | write a preset file into a slot (`--unsafe`) |
-| [`ui --usb`](#ui) | volatile | TANK PRO: local web page to see and change the current preset |
+| [`ui --usb`](#ui) | **persistent** (save) | TANK PRO: local app to edit, load and save presets (self-updating) |
 | [`mcp`](#mcp) | per tool | run an MCP server for AI assistants (needs the `mcp` extra) |
 
 `openvave --version` prints the version.
@@ -317,14 +317,39 @@ tool's error.
 ## ui
 
 ```text
-openvave ui --usb [--port 8765] [--timeout S]
+openvave ui --usb [--port 8765] [--open] [--install-launcher] [--timeout S]
 ```
 
 TANK PRO on USB only (Linux). Serves a page on `http://127.0.0.1:PORT` that shows the current
-preset (chain, block switches, models, named values, volume, BPM) and refreshes it every 3 s. It
-can turn blocks on and off, move block values and the preset volume; each change is one
-edit-buffer write and is **never saved** on the pedal (switching presets discards it). Models, the
-chain order and saving are not offered. Each request opens and closes its own USB session.
+preset (signal chain, block switches, models, values as knobs, volume, BPM) and refreshes it every
+3 s. Block switches, values, models and the volume are edit-buffer writes: they sound at once and
+are lost when another preset is loaded. "Mis presets" lists the 120 stored presets and loads one
+with a click. "Guardar en {slot}" (two clicks) renames and stores the current preset in its slot,
+after copying the old one to `<backup dir>/tankpro-slots/`. Chain order is not offered. Each
+request opens and closes its own USB session. Only the page itself may post changes (JSON body and
+`127.0.0.1`/`localhost` Host required).
+
+- `--open` shows the page in its own window (Chrome/Chromium app mode, else the default browser).
+  If a server already holds the port it only opens the window.
+- `--install-launcher` writes a "TANK PRO" entry with icon to the desktop menu
+  (`~/.local/share/applications/openvave-tank-pro.desktop`) that runs this installation with
+  `--open`, and exits.
+
+**Install as an app** (its own environment, so it survives deleting the checkout):
+
+```bash
+python3 -m venv ~/.local/share/openvave-app/venv
+~/.local/share/openvave-app/venv/bin/pip install .
+~/.local/share/openvave-app/venv/bin/openvave ui --usb --install-launcher
+```
+
+**Updates.** An installed copy (not an editable checkout) asks GitHub for the newest
+`tankpro-v*` release of `Hector0122/openvave` when the page opens and shows "Hay una versión
+nueva → Actualizar": it downloads the wheel, checks its size and SHA-256, installs it with `pip`
+into its own environment and restarts. To publish one, set `version` in `pyproject.toml`, merge to
+`main`, then run Actions → "TANK PRO release" with that version (or push the tag
+`tankpro-v<version>`). The workflow runs ruff, mypy and pytest, builds the wheel and creates the
+release.
 
 ## Exit codes
 
