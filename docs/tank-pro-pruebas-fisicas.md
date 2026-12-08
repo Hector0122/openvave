@@ -1,0 +1,70 @@
+# TANK PRO: pruebas con la pedalera real
+
+Cosas que solo se pueden comprobar con la pedalera conectada y la guitarra (las pruebas
+automáticas usan una pedalera simulada). Marca cada una al hacerla y avisa si algo sale distinto.
+
+## Dónde probar (lugares que ninguno de tus presets usa)
+
+| Para | Lugar | Nota |
+|---|---|---|
+| Probar sonido y guardar | **Preset 30D** | Ábrelo en "Mis presets" antes de empezar |
+| NAM | **AMP #89** | Lugar de pruebas principal |
+| NAM, segundo número | **AMP #83** | Para confirmar que la app guarda en el número correcto |
+| IR | **CAB #58** | Lugar de pruebas principal (#57 también está libre) |
+
+Revisado el 2026-12-08 leyendo los 120 presets. Si luego usas alguno de estos lugares en un
+preset tuyo, elige otro libre: AMP #71, #72, #73, #77, #81, #82.
+
+**Ojo:** cargar un IR o un NAM reemplaza para siempre el modelo de fábrica de ese lugar. La app no
+lo puede leer de vuelta, así que prueba solo en los lugares de la tabla.
+
+## Antes de empezar
+
+1. Conecta la pedalera por USB a la PC.
+2. Cierra Velody: agarra el puerto MIDI de la pedalera y la app no la ve.
+3. Abre la app "TANK PRO" desde el menú.
+4. En "Mis presets", carga el **30D**.
+
+## Lista
+
+### NAM (ampli)
+
+- [ ] **1. NAM desde archivo, AMP #89.** El SD-1 ya está cargado desde la app (2026-12-08);
+  falta escucharlo.
+  - Haz esto: en el preset 30D, elige el AMP #89 y toca.
+  - Debe pasar: suena como overdrive SD-1, igual que cuando lo subiste con M-EFCS.
+  - Avísame si hay silencio, ruido, un volumen muy distinto o un sonido roto.
+- [ ] **2. NAM en otro número, AMP #83.**
+  - Haz esto: bloque AMP → "Cargar NAM", elige `Descargas/Boss SD-1 L-10 T-5 D-0 TTSV10.nam`,
+    ponle de nombre **"SD-1 en 83"** y cárgalo en **#83**.
+  - Debe pasar: el AMP #83 se llama "SD-1 en 83", suena igual que el #89, y el #89 no cambia.
+  - Esta prueba confirma la numeración; hasta ahora solo se confirmó el #89.
+- [ ] **3. NAM desde TONE3000.**
+  - Haz esto: bloque AMP → "Buscar NAM en TONE3000", elige un tono y vuelve a la app. Los
+    archivos A1 deben verse grises, sin poder elegirlos. Carga uno A2 en el **#89**.
+  - Debe pasar: el AMP #89 toma el nombre del archivo y suena.
+
+### IR (gabinete)
+
+- [x] **4. IR desde archivo, CAB #58.** Hecho el 2026-12-08: la pedalera mostró "desde la PC".
+- [x] **5. IR desde TONE3000, CAB #58.** Hecho el 2026-12-08: "TF ORANGE 4X1".
+
+### Presets y pantalla
+
+- [x] **6. Guardar y renombrar en 30D.** Hecho el 2026-12-08: se renombró y se regresó al nombre
+  original.
+- [x] **7. Perillas, switches y modelos en vivo.** Hecho el 2026-12-08.
+- [ ] **8. La cadena de efectos se acomoda.**
+  - Haz esto: haz la ventana de la app angosta.
+  - Debe pasar: los bloques bajan a dos filas, sin barra de desplazamiento.
+
+### Actualización automática (después de publicar la versión 0.8.0)
+
+- [ ] **9. Actualizar desde la app.**
+  - Haz esto: cuando salga una versión nueva en GitHub, abre la app.
+  - Debe pasar: aparece el aviso "Actualizar". Le das clic y la app se reinicia sola con la
+    versión nueva.
+
+## Al terminar con las capturas del celular
+
+- Apaga en el celular "Enable Bluetooth HCI snoop log" (Opciones de desarrollador → Disabled).
