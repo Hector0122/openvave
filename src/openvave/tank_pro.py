@@ -31,12 +31,16 @@ MODEL_OFFSET = 54
 PARAMS_OFFSET = 64
 PARAMS_PER_BLOCK = 12
 """Block ``i`` keeps 12 signed 16-bit LE values at ``64 + 24·i``; the model only names them."""
+_PREAMP = ("Gain", "Level", "Bass", "Middle", "Treble", "Reso", "Pres", "Bright")
 PARAM_NAMES: dict[str, tuple[str, ...]] = {
-    "AMP": ("Gain", "Level", "Bass", "Middle", "Treble", "Reso", "Pres", "Bright"),
+    "DS": _PREAMP,
+    "AMP": _PREAMP,
+    "EQ": ("100Hz", "200Hz", "400Hz", "800Hz", "1.6kHz", "3.2kHz"),  # half-dB steps
     "DLY": ("Time", "Fb", "Mix", "Sync", "S-Bpm"),
     "REV": ("Decay", "Mix", "Hpass", "LPass", "Depth"),
 }
-"""Names of the leading values of a block, in screen order (only blocks mapped so far)."""
+"""Names of the leading values of a block, in screen order (only blocks mapped so far).
+EQ values are stored in half-dB steps: the screen shows value / 2."""
 KIND = "openvave.tank-pro-backup"
 FORMAT_VERSION = 1
 

@@ -49,3 +49,16 @@ def test_dly_and_rev_params() -> None:
     got = blocks(bytes(data))
     assert got[8]["params"] == {"Time": 350, "Fb": 30, "Mix": 70, "Sync": 0, "S-Bpm": 80}
     assert got[9]["params"] == {"Decay": 40, "Mix": 30, "Hpass": 80, "LPass": 60, "Depth": 40}
+
+
+def test_ds_shares_amp_names_and_eq_keeps_half_db_raw() -> None:
+    data = bytearray(PRESET_SIZE)
+    data[142:144] = (80).to_bytes(2, "little")  # DS Middle
+    data[208:210] = (6).to_bytes(2, "little")  # EQ 100Hz +3 dB
+    data[212:214] = (-6).to_bytes(2, "little", signed=True)  # EQ 400Hz -3 dB
+    data[218:220] = (24).to_bytes(2, "little")  # EQ 3.2kHz +12 dB
+    got = blocks(bytes(data))
+    assert got[3]["params"]["Middle"] == 80
+    assert got[6]["params"] == {
+        "100Hz": 6, "200Hz": 0, "400Hz": -6, "800Hz": 0, "1.6kHz": 0, "3.2kHz": 24,
+    }  # fmt: skip
