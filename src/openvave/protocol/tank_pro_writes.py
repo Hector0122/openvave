@@ -4,19 +4,23 @@ Allowlist, all type 4 at ``0x10000000 + offset`` (the edit buffer; ``specs/proto
 
 - ``20``: preset volume, 2 bytes, 0–100
 - ``44 + i``: switch of block ``i``, 1 byte, 0 or 1
+- ``54 + i``: model of block ``i``, 1 byte, below the block's model count in the manual (the
+  pedal then resets the block's values to the model's defaults)
 - ``64 + 24·i + 2·k``: value ``k`` of block ``i``, 2 bytes, signed little-endian
 
-Nothing here can reach the stored presets, the global block, models, the chain order or saving.
+Nothing here can reach the stored presets, the global block, the chain order or saving.
 """
 
 from __future__ import annotations
 
 from openvave.errors import UnsafeCommandError
 from openvave.protocol.frame import MARKER, WRITE, checksum
+from openvave.tank_pro_models import BLOCKS, model_names
 
 EDIT_BUFFER = 0x10000000
 VOLUME = 20
 SWITCHES = range(44, 54)
+MODELS = range(54, 64)
 VALUES = range(64, 304, 2)
 
 
@@ -26,6 +30,10 @@ def edit_write_problem(offset: int, data: bytes) -> str | None:
         return None if 0 <= int.from_bytes(data, "little") <= 100 else "volume must be 0–100"
     if offset in SWITCHES and len(data) == 1:
         return None if data[0] in (0, 1) else "a switch is 0 or 1"
+    if offset in MODELS and len(data) == 1:
+        block = BLOCKS[offset - MODELS.start]
+        count = len(model_names(block))
+        return None if data[0] < count else f"{block} has {count} models (0–{count - 1})"
     if offset in VALUES and len(data) == 2:
         return None
     return f"offset {offset} × {len(data)} bytes is not an allowed TANK PRO control"

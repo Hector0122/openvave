@@ -20,7 +20,7 @@
   .pos { color:var(--dim); font-size:12px; }
   button.sw { font:600 14px system-ui; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:#2a2e36; color:var(--text); cursor:pointer; }
   .on button.sw { background:var(--on); border-color:var(--on); }
-  .model { margin:6px 0 10px; color:var(--dim); font-size:13px; min-height:1.2em; }
+  .model { width:100%; margin:8px 0 10px; background:#2a2e36; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 6px; font-size:13px; }
   .param { display:grid; grid-template-columns:70px 1fr 64px; gap:8px; align-items:center; margin:6px 0; font-size:13px; }
   .param input[type=range] { width:100%; accent-color:var(--on); }
   .param input[type=number] { width:100%; background:#2a2e36; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
@@ -49,7 +49,7 @@ function spec(block, model, name, values) {
   return { min:0, max:100, show:v => v };
 }
 
-let busy = false, editing = false;
+let busy = false, editing = false, models = {};
 const $ = id => document.getElementById(id);
 
 function status(text, err) { $("status").textContent = text; $("status").className = err ? "err" : ""; }
@@ -82,8 +82,14 @@ function card(b, pos) {
   const el = document.createElement("section");
   el.className = "block" + (b.on ? " on" : "");
   el.innerHTML = `<div class="top"><button class="sw" aria-pressed="${b.on}">${b.block}</button><span class="pos">${pos + 1}</span></div>
-    <div class="model">${b.model_name ?? "modelo " + (b.model + 1)}</div>`;
+    <select class="model" aria-label="modelo de ${b.block}"></select>`;
   el.querySelector("button").onclick = () => change({ kind:"switch", block:b.block, on:!b.on });
+  const select = el.querySelector("select");
+  (models[b.block] || []).forEach((name, i) => select.add(new Option(`${i + 1}. ${name}`, i)));
+  select.value = b.model;
+  select.onfocus = () => { editing = true; };
+  select.onblur = () => { editing = false; };
+  select.onchange = () => { editing = false; change({ kind:"model", block:b.block, model:+select.value }); };
   const values = Object.fromEntries(b.params.map(p => [p.name, p.value]));
   for (const p of b.params) {
     const s = spec(b.block, b.model, p.name, values);
@@ -108,7 +114,7 @@ function card(b, pos) {
 $("vol").oninput = () => { $("volv").textContent = $("vol").value; };
 $("vol").onchange = () => change({ kind:"volume", value:+$("vol").value });
 
-call("/api/preset");
+fetch("/api/models").then(r => r.json()).then(m => { models = m; call("/api/preset"); });
 // Follow changes made on the pedal by hand.
 setInterval(() => { if (!busy && !editing) call("/api/preset"); }, 3000);
 </script>

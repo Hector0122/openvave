@@ -14,7 +14,8 @@ from importlib.resources import files
 from typing import Any
 
 from openvave.errors import OpenvaveError, UnsafeCommandError
-from openvave.tank_pro import BLOCKS, TankPro, blocks, chain, describe_model, preset_name
+from openvave.tank_pro import TankPro, blocks, chain, describe_model, preset_name
+from openvave.tank_pro_models import BLOCKS, model_names
 
 Connect = Callable[[], TankPro]
 
@@ -43,6 +44,8 @@ async def _apply(pedal: TankPro, change: dict[str, Any]) -> None:
         await pedal.set_switch(_block(change), bool(change["on"]))
     elif kind == "value":
         await pedal.set_value(_block(change), int(change["index"]), int(change["value"]))
+    elif kind == "model":
+        await pedal.set_model(_block(change), int(change["model"]))
     elif kind == "volume":
         await pedal.set_volume(int(change["value"]))
     else:
@@ -74,6 +77,9 @@ def make_handler(connect: Connect) -> type[BaseHTTPRequestHandler]:
             if self.path == "/":
                 page = files("openvave").joinpath("tank_pro_ui.html").read_bytes()
                 self._send(200, page, "text/html; charset=utf-8")
+            elif self.path == "/api/models":
+                body = json.dumps({b: model_names(b) for b in BLOCKS}).encode()
+                self._send(200, body, "application/json")
             elif self.path == "/api/preset":
                 self._answer(lambda: handle(connect, None))
             else:

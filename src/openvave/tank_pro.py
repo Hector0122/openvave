@@ -25,14 +25,13 @@ from openvave.protocol.frame import QUERY, READ, decode_frame
 from openvave.protocol.identity import TANK_PRO_NAME
 from openvave.protocol.tank_pro_writes import VALUES, VOLUME, build_edit_write, is_edit_write
 from openvave.session import DEFAULT_TIMEOUT, TankG
-from openvave.tank_pro_models import EFFECTS, MODELS
+from openvave.tank_pro_models import BLOCKS, EFFECTS, MODELS
 from openvave.transport import Transport
 
 PRESET_SIZE = 388
 PRESET_COUNT = 120
 NAME_SIZE = 20
 """Bytes 0–19 of a preset: ASCII name padded with NUL."""
-BLOCKS = ("WAH", "FX1", "FX2", "DS", "AMP", "CAB", "EQ", "MOD", "DLY", "REV")
 """The 10 effect blocks in panel order: block ``i`` is switched at ``44 + i``, model ``54 + i``."""
 ORDER_OFFSET = 34
 """Bytes 34–43: the chain, one block index per position (``00 01 … 09`` = panel order)."""
@@ -244,6 +243,11 @@ class TankPro:
         offset = PARAMS_OFFSET + 2 * PARAMS_PER_BLOCK * BLOCKS.index(block) + 2 * index
         assert offset in VALUES
         await self._write(offset, value.to_bytes(2, "little", signed=True))
+
+    async def set_model(self, block: str, model: int) -> None:
+        """Choose the model of a block in the current preset (not saved). The pedal resets that
+        block's values to the model's defaults, as when the model is changed by hand."""
+        await self._write(MODEL_OFFSET + BLOCKS.index(block), bytes([model]))
 
     async def set_volume(self, volume: int) -> None:
         """Set the current preset's volume, 0–100 (not saved)."""

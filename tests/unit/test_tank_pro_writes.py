@@ -22,7 +22,8 @@ def test_frames_match_the_ones_the_pedal_accepted() -> None:
     [
         (20, (101).to_bytes(2, "little")),  # volume over 100
         (44, b"\x02"),  # switch not 0/1
-        (54, b"\x01"),  # model
+        (54, b"\x0e"),  # WAH has 14 models: 0–13
+        (58, b"\x5a"),  # AMP has 90 models: 0–89
         (34, b"\x01"),  # chain order
         (0, b"A"),  # name
         (65, b"\x00\x00"),  # odd offset inside the values
@@ -48,3 +49,13 @@ def test_is_edit_write_only_for_allowlisted_frames() -> None:
     assert not is_edit_write(model)
     assert not is_edit_write(bytes(good[:-1]) + b"\x00")  # bad checksum
     assert not is_edit_write(b"\x00\x59\x23\x00\x00\x00\xff")
+
+
+def test_model_writes_stay_within_the_manual_lists() -> None:
+    assert edit_write_problem(63, b"\x01") is None  # REV Hall: accepted by the pedal
+    assert edit_write_problem(58, b"\x59") is None  # AMP 90
+    assert edit_write_problem(54, b"\x0d") is None  # WAH 14
+    assert edit_write_problem(63, b"\x12") == "REV has 18 models (0–17)"
+    assert (
+        build_edit_write(63, b"\x01").hex(" ") == "00 59 22 09 00 00 04 3f 00 00 10 01 00 00 01 aa"
+    )

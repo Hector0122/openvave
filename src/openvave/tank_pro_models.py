@@ -4,6 +4,9 @@ The model byte of a block (``54 + i``) is the manual's number minus 1. Checked o
 3; DS 6; CAB 0. Other entries are transcriptions and may hold typos.
 """
 
+BLOCKS = ("WAH", "FX1", "FX2", "DS", "AMP", "CAB", "EQ", "MOD", "DLY", "REV")
+"""The 10 effect blocks in panel order."""
+
 DS = (
     "CT-D805F-OD", "CT-TS9-OD", "CT-BOGIE-OD", "CT-5150-DS", "CT-BERZEK-OD", "CT-BKRFAT-BST",
     "CT-BOSS-OD", "CT-CHGPRE-DS", "CT-DST3F-DS", "CT-HFAT-FZ", "CT-IBZPENTA-DS", "CT-MFAT-FZ",
@@ -205,3 +208,9 @@ EFFECTS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
     "REV": (*_REV_MONO, *((f"{name} Stereo", p) for name, p in _REV_MONO)),
 }
 """Per-model names and parameters of the blocks whose models differ. FX1 and FX2 share "FX"."""
+
+
+def model_names(block: str) -> tuple[str, ...]:
+    """Every model name of ``block``, in model-byte order."""
+    effects = EFFECTS.get("FX" if block in ("FX1", "FX2") else block)
+    return tuple(name for name, _ in effects) if effects is not None else MODELS[block]
