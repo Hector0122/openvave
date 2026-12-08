@@ -137,5 +137,9 @@ Tank-G `0x22` frame to type 4 @ `0x10000000 + 44` (WAH switch of the current pre
 | reply | `00 59 00 01 00 00 00 ff` (the Tank-G ACK) | `F0 00 32 01 08 00 00 00 00 7F 01 F7` |
 
 Reading the current preset back gave byte 44 = 0 with no other byte changed, and the WAH button
-light went off on the pedal (owner). The preset was not saved. Writes to the stored area
-(addresses below `0x10000000`), saving, and multi-byte writes are untested.
+light went off on the pedal (owner).
+
+A two-byte write of one value also worked: `00 59 22 0a 00 00 04 a0 00 00 10 02 00 00 1e 00 2b`
+(AMP Gain, offset 160, 70 → 30) got the same ACK, read back as `1e 00` with no other byte changed,
+and the pedal's screen showed the new Gain by itself (owner). The preset was not saved. Writes to
+the stored area (addresses below `0x10000000`), model changes and saving are untested.
