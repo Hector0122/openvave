@@ -1,6 +1,6 @@
 [project]
 name = "openvave"
-version = "0.8.0"
+version = "0.8.1"
 description = "Client library and CLI for the M-VAVE Tank-G pedal (BLE). Unofficial. Not affiliated with or endorsed by M-VAVE / Cuvave."
 readme = "README.md"
 license = "MIT"

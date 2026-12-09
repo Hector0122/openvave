@@ -2,19 +2,13 @@
 
 The section sits under [Unreleased], opens with a summary, keeps ``schema_version`` 2, says what
 was and was not tried on the real pedal, and the version printed by ``openvave --version``
-matches it.
+matched it (now checked by the 0.8.1 test).
 """
 
 from __future__ import annotations
 
 import re
-import tomllib
 from pathlib import Path
-
-import pytest
-
-import openvave
-from openvave.cli import main
 
 ROOT = Path(__file__).resolve().parents[2]
 CHANGELOG = ROOT / "CHANGELOG.md"
@@ -40,14 +34,3 @@ def test_section_describes_the_release() -> None:
     assert "`openvave.tank_pro.TankPro`" in section and "TONE3000" in section
     tested = re.search(r"^### Tested\n.*?(?=^### |\Z)", section, re.S | re.M)
     assert tested is not None and "Not yet" in tested.group(0)
-
-
-def test_versions_agree() -> None:
-    assert openvave.__version__ == VERSION
-    with (ROOT / "pyproject.toml").open("rb") as fh:
-        assert tomllib.load(fh)["project"]["version"] == VERSION
-
-
-def test_cli_version(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--version"]) == 0
-    assert VERSION in capsys.readouterr().out

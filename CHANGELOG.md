@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1]
+
+The TANK PRO app window now shows as "TANK PRO" with its icon in Wayland docks such as COSMIC,
+instead of a grey square named `chrome-127.0.0.1__-Default`. Nothing else changes and
+`schema_version` stays 2.
+
+### Fixed
+
+- `ui --usb --install-launcher` adds `StartupWMClass` with the app window's id (Chrome, Chromium
+  or Brave) and a hidden desktop file named after that id, which COSMIC uses for the name.
+
+### Tested
+
+- Unit tests for both desktop files. On COSMIC with google-chrome: the dock shows the name and
+  icon. Not yet: Chromium, Brave, GNOME.
+
 ## [0.8.0]
 
 The TANK PRO (firmware 40, USB, Linux) gets its own app: `openvave ui --usb` serves a local
